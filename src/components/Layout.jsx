@@ -31,6 +31,7 @@ import {
   RotateCcw,
   PanelLeftClose,
   PanelLeftOpen,
+  HeartHandshake,
 } from 'lucide-react';
 import { BRL } from '../lib/utils';
 
@@ -166,6 +167,16 @@ export default function Layout({ children }) {
         >
           <Kanban size={18} />
           <span>Pipeline (CRM)</span>
+        </NavLink>
+
+        <NavLink
+          to="/indica-mais"
+          className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          onClick={() => setMobileOpen(false)}
+        >
+          <HeartHandshake size={18} />
+          <span>Indica+</span>
+          <span style={{ fontSize: 9, padding: '2px 5px', borderRadius: 4, background: 'rgba(184,219,137,0.2)', color: '#65a30d', fontWeight: 700, letterSpacing: '0.03em', marginLeft: 'auto', flexShrink: 0 }}>+</span>
         </NavLink>
 
         <NavLink

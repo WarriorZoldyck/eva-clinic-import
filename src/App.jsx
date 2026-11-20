@@ -15,6 +15,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import SurgicalGuide from './pages/ScanPlanner';
 import Pipeline from './pages/Pipeline';
+import IndicaMais from './pages/IndicaMais';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -104,6 +105,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Pipeline />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/indica-mais"
+              element={
+                <ProtectedRoute>
+                  <IndicaMais />
                 </ProtectedRoute>
               }
             />
