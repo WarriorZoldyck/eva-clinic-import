@@ -32,6 +32,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   HeartHandshake,
+  BookOpen,
 } from 'lucide-react';
 import { BRL, todayISO } from '../lib/utils';
 
@@ -213,6 +214,15 @@ export default function Layout({ children }) {
         >
           <Sparkles size={18} />
           <span>Assistente EVA AI</span>
+        </NavLink>
+
+        <NavLink
+          to="/docs"
+          className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          onClick={() => setMobileOpen(false)}
+        >
+          <BookOpen size={18} />
+          <span>Documentação</span>
         </NavLink>
 
         {/* Rodapé da Sidebar: Destaque IA */}

@@ -16,6 +16,7 @@ import Register from './pages/Register';
 import SurgicalGuide from './pages/ScanPlanner';
 import Pipeline from './pages/Pipeline';
 import IndicaMais from './pages/IndicaMais';
+import Docs from './pages/Docs';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -23,6 +24,19 @@ function ProtectedRoute({ children }) {
     return <Navigate to="/login" replace />;
   }
   return <Layout>{children}</Layout>;
+}
+
+function DocsRoute() {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? (
+    <Layout>
+      <Docs />
+    </Layout>
+  ) : (
+    <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '24px 16px' }}>
+      <Docs />
+    </div>
+  );
 }
 
 export default function App() {
@@ -34,6 +48,7 @@ export default function App() {
             {/* Rotas Públicas de Acesso */}
             <Route path="/login" element={<Login />} />
             <Route path="/cadastro" element={<Register />} />
+            <Route path="/docs" element={<DocsRoute />} />
 
             {/* Rotas Protegidas do Sistema */}
             <Route
