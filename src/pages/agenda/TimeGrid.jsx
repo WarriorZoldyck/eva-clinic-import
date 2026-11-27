@@ -83,6 +83,7 @@ export default function TimeGrid({
   onSelectBlock,
   onMoveOrResize,
   onJumpToDay,
+  onResetFilters,
 }) {
   const startMin = timeToMin(settings.dayStart || '07:00');
   const endMin = timeToMin(settings.dayEnd || '21:00');
@@ -200,6 +201,21 @@ export default function TimeGrid({
     });
     return map;
   }, [columns, blocks, showBlocks]);
+
+  if (columns.length === 0) {
+    return (
+      <div style={{ padding: 48, textAlign: 'center', margin: 'auto' }}>
+        <p className="muted" style={{ marginBottom: 12 }}>
+          Nenhuma agenda selecionada nos filtros laterais.
+        </p>
+        {onResetFilters && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={onResetFilters}>
+            Reexibir agendas
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="gcal-grid-scroll">
@@ -353,6 +369,18 @@ export default function TimeGrid({
                   style={{
                     top: (timeToMin(wh.end) - startMin) * PX_PER_MIN,
                     height: (endMin - timeToMin(wh.end)) * PX_PER_MIN,
+                  }}
+                />
+              )}
+              {col.kind === 'dentist' && wh && col.prof?.lunch && (
+                <div
+                  className="gcal-offhours"
+                  style={{
+                    top: Math.max(0, (timeToMin(col.prof.lunch.start) - startMin) * PX_PER_MIN),
+                    height: Math.max(
+                      0,
+                      (timeToMin(col.prof.lunch.end) - timeToMin(col.prof.lunch.start)) * PX_PER_MIN
+                    ),
                   }}
                 />
               )}

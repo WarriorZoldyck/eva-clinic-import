@@ -76,8 +76,13 @@ export async function getMyReferrals() {
 }
 
 export async function getMyWallet() {
+  const { data: authData } = await supabase.auth.getUser()
+  const userId = authData.user?.id
+  let walletQuery = supabase.from('patient_wallets').select('*')
+  if (userId) walletQuery = walletQuery.eq('patient_id', userId)
+
   const [wallet, movements] = await Promise.all([
-    supabase.from('patient_wallets').select('*').single(),
+    walletQuery.maybeSingle(),
     supabase.from('credit_movements').select('*').order('created_at', { ascending: false }),
   ])
   if (wallet.error) throw wallet.error

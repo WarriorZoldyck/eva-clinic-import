@@ -33,7 +33,7 @@ import {
   PanelLeftOpen,
   HeartHandshake,
 } from 'lucide-react';
-import { BRL } from '../lib/utils';
+import { BRL, todayISO } from '../lib/utils';
 
 export default function Layout({ children }) {
   const { state, dispatch, toast, theme, setTheme, toasts } = useApp();
@@ -74,7 +74,7 @@ export default function Layout({ children }) {
   // Alertas dinâmicos para a central de notificações
   const lowStock = state.inventory.filter((i) => i.qty <= i.min);
   const todayAppts = state.appointments.filter(
-    (a) => a.date === new Date().toISOString().slice(0, 10)
+    (a) => a.date === todayISO() && a.status !== 'cancelado'
   );
 
   return (

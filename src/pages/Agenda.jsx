@@ -59,21 +59,31 @@ export default function Agenda() {
     patientId: patients[0]?.id || '',
   }));
 
+  const effectiveActor = useMemo(() => {
+    const validProf = professionals.some((p) => p.id === actor.professionalId)
+      ? actor.professionalId
+      : professionals[0]?.id || '';
+    const validPatient = patients.some((p) => p.id === actor.patientId)
+      ? actor.patientId
+      : patients[0]?.id || '';
+    return { ...actor, professionalId: validProf, patientId: validPatient };
+  }, [actor, professionals, patients]);
+
   const access = useMemo(
-    () => buildAccess(actor, agendaSettings, professionals),
-    [actor, agendaSettings, professionals]
+    () => buildAccess(effectiveActor, agendaSettings, professionals),
+    [effectiveActor, agendaSettings, professionals]
   );
 
   const actorName = useMemo(() => {
-    if (actor.role === 'dentist') {
-      return professionals.find((p) => p.id === actor.professionalId)?.name || 'Dentista';
+    if (effectiveActor.role === 'dentist') {
+      return professionals.find((p) => p.id === effectiveActor.professionalId)?.name || 'Dentista';
     }
-    if (actor.role === 'patient') {
-      return patients.find((p) => p.id === actor.patientId)?.name || 'Paciente';
+    if (effectiveActor.role === 'patient') {
+      return patients.find((p) => p.id === effectiveActor.patientId)?.name || 'Paciente';
     }
-    if (actor.role === 'reception') return 'Recepção';
+    if (effectiveActor.role === 'reception') return 'Recepção';
     return currentUser?.name || 'Admin Clínica';
-  }, [actor, professionals, patients, currentUser?.name]);
+  }, [effectiveActor, professionals, patients, currentUser?.name]);
 
   // Checkboxes de visibilidade (dentistas, cadeiras e camadas)
   const [hiddenDentists, setHiddenDentists] = useState([]);
@@ -200,19 +210,34 @@ export default function Agenda() {
 
   const makeAudit = (summary) => ({
     actor: actorName,
-    role: AGENDA_ROLES[actor.role]?.short || actor.role,
+    role: AGENDA_ROLES[effectiveActor.role]?.short || effectiveActor.role,
     summary,
   });
 
   // Movimentação / redimensionamento via Drag-and-Drop com validação imediata de conflitos
-  const handleMoveOrResize = (appt, patch) => {
+  const handleMoveOrResize = (appt, rawPatch) => {
+    const patch = { ...rawPatch };
     const targetProfId = patch.professionalId || appt.professionalId;
     if (!access.canEditDentist(targetProfId)) {
       toast('Seu perfil não tem permissão para alterar a agenda deste dentista.');
       return;
     }
 
-    const candidate = { ...appt, ...patch };
+    // Se moveu para outro dentista e usava a cadeira padrão do anterior, adota a cadeira padrão do novo dentista
+    if (patch.professionalId && patch.professionalId !== appt.professionalId && !patch.chairId) {
+      const prevProf = professionals.find((p) => p.id === appt.professionalId);
+      const nextProf = professionals.find((p) => p.id === patch.professionalId);
+      const currentChairId = resolveChairId(appt, chairs);
+      if (nextProf?.defaultChairId && (!currentChairId || currentChairId === prevProf?.defaultChairId)) {
+        patch.chairId = nextProf.defaultChairId;
+      }
+    }
+
+    const candidate = {
+      ...appt,
+      ...patch,
+      chairId: patch.chairId || resolveChairId(appt, chairs),
+    };
     const issues = validateAppointment(candidate, {
       appointments,
       blocks: agendaBlocks,
@@ -248,7 +273,7 @@ export default function Agenda() {
     appointmentRequests.filter((r) => r.status === 'pendente').length + waitlist.length;
 
   const activePatient =
-    patients.find((p) => p.id === actor.patientId) || patients[0] || null;
+    patients.find((p) => p.id === effectiveActor.patientId) || patients[0] || null;
 
   return (
     <div className="gcal-shell">
@@ -262,7 +287,7 @@ export default function Agenda() {
         onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
         search={search}
         onSearchChange={setSearch}
-        actor={actor}
+        actor={effectiveActor}
         onActorChange={(nextActor) => {
           setActor(nextActor);
           setHiddenDentists([]);
@@ -400,6 +425,10 @@ export default function Agenda() {
                 onJumpToDay={(iso) => {
                   setCurrentDate(iso);
                   setViewMode('day');
+                }}
+                onResetFilters={() => {
+                  setHiddenDentists([]);
+                  setHiddenChairs([]);
                 }}
               />
             )}
@@ -598,6 +627,20 @@ export default function Agenda() {
               type: 'AGENDA_DELETE_CHAIR',
               id,
               audit: makeAudit(`Removeu cadeira ${id}`),
+            })
+          }
+          onSaveProfessional={(professional) =>
+            dispatch({
+              type: 'AGENDA_SAVE_PROFESSIONAL',
+              professional,
+              audit: makeAudit(`Cadastrou/atualizou dentista "${professional.name}"`),
+            })
+          }
+          onDeleteProfessional={(id) =>
+            dispatch({
+              type: 'AGENDA_DELETE_PROFESSIONAL',
+              id,
+              audit: makeAudit(`Removeu dentista ${id}`),
             })
           }
           onUpdateProfessional={(id, patch) =>

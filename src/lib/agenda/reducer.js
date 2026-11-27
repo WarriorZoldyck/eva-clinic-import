@@ -83,6 +83,25 @@ export function agendaReducer(state, a) {
         agendaAudit: withAudit(state, a.audit),
       };
 
+    case 'AGENDA_SAVE_PROFESSIONAL': {
+      const list = state.professionals || [];
+      const exists = list.some((p) => p.id === a.professional.id);
+      return {
+        ...state,
+        professionals: exists
+          ? list.map((p) => (p.id === a.professional.id ? { ...p, ...a.professional } : p))
+          : [...list, a.professional],
+        agendaAudit: withAudit(state, a.audit),
+      };
+    }
+
+    case 'AGENDA_DELETE_PROFESSIONAL':
+      return {
+        ...state,
+        professionals: (state.professionals || []).filter((p) => p.id !== a.id),
+        agendaAudit: withAudit(state, a.audit),
+      };
+
     case 'AGENDA_UPDATE_PROFESSIONAL':
       return {
         ...state,

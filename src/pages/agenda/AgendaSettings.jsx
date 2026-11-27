@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2 } from 'lucide-react';
+import { X, Plus, Trash2, UserPlus } from 'lucide-react';
 import { uid } from '../../lib/utils';
 import { WEEKDAYS_LONG } from '../../lib/agenda/constants';
-import { chairColor } from '../../lib/agenda/model';
+import { chairColor, defaultWorkHours } from '../../lib/agenda/model';
 import { PERMISSION_MATRIX } from '../../lib/agenda/permissions';
 
 export default function AgendaSettings({
@@ -12,6 +12,8 @@ export default function AgendaSettings({
   audit,
   onSaveChair,
   onDeleteChair,
+  onSaveProfessional,
+  onDeleteProfessional,
   onUpdateProfessional,
   onUpdateSettings,
   onClose,
@@ -20,6 +22,13 @@ export default function AgendaSettings({
   const [newChairName, setNewChairName] = useState('');
   const [newChairRoom, setNewChairRoom] = useState('');
   const [selectedProfId, setSelectedProfId] = useState(professionals[0]?.id || '');
+
+  // Novo dentista
+  const [showNewProf, setShowNewProf] = useState(false);
+  const [profName, setProfName] = useState('');
+  const [profSpec, setProfSpec] = useState('Clínica Geral');
+  const [profCro, setProfCro] = useState('');
+  const [profColor, setProfColor] = useState('#2ee6c5');
 
   const selectedProf = professionals.find((p) => p.id === selectedProfId) || professionals[0];
   const perms = settings.permissions;
@@ -36,6 +45,32 @@ export default function AgendaSettings({
     });
     setNewChairName('');
     setNewChairRoom('');
+  };
+
+  const handleAddProf = (e) => {
+    e.preventDefault();
+    if (!profName.trim()) return;
+    const clean = profName.trim();
+    const parts = clean.split(/\s+/);
+    const short = parts[0].endsWith('.') && parts[1] ? `${parts[0]} ${parts[1]}` : parts[0];
+    const newProf = {
+      id: uid('pr'),
+      name: clean,
+      short,
+      specialty: profSpec.trim() || 'Clínica Geral',
+      cro: profCro.trim() || 'CRO',
+      color: profColor,
+      commission: 0.4,
+      defaultChairId: chairs[0]?.id || null,
+      workHours: defaultWorkHours(),
+      lunch: { start: '12:00', end: '13:00' },
+      active: true,
+    };
+    onSaveProfessional(newProf);
+    setSelectedProfId(newProf.id);
+    setProfName('');
+    setProfCro('');
+    setShowNewProf(false);
   };
 
   const toggleReceptionDentist = (profId) => {
@@ -65,10 +100,10 @@ export default function AgendaSettings({
         <div className="modal-body">
           <div className="seg" style={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}>
             <button type="button" className={tab === 'chairs' ? 'on' : ''} onClick={() => setTab('chairs')}>
-              Cadeiras & Salas
+              Cadeiras & Salas ({chairs.length})
             </button>
             <button type="button" className={tab === 'hours' ? 'on' : ''} onClick={() => setTab('hours')}>
-              Expediente dos Dentistas
+              Dentistas & Expedientes ({professionals.length})
             </button>
             <button type="button" className={tab === 'rbac' ? 'on' : ''} onClick={() => setTab('rbac')}>
               Matriz de Permissões (RBAC)
@@ -145,110 +180,252 @@ export default function AgendaSettings({
             </div>
           )}
 
-          {tab === 'hours' && selectedProf && (
+          {tab === 'hours' && (
             <div className="col" style={{ gap: 14 }}>
-              <div className="grid g-2">
-                <div className="field">
-                  <label>Selecionar Dentista</label>
-                  <select
-                    className="select"
-                    value={selectedProf.id}
-                    onChange={(e) => setSelectedProfId(e.target.value)}
-                  >
-                    {professionals.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.cro})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label>Cadeira Padrão do Dentista</label>
-                  <select
-                    className="select"
-                    value={selectedProf.defaultChairId || ''}
-                    onChange={(e) =>
-                      onUpdateProfessional(selectedProf.id, { defaultChairId: e.target.value })
-                    }
-                  >
-                    {chairs.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.room})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <span className="small faint">
+                  Cada dentista possui sua própria agenda, cor, cadeira padrão e horários de atendimento.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  onClick={() => setShowNewProf((s) => !s)}
+                >
+                  <UserPlus size={13} /> {showNewProf ? 'Cancelar' : 'Cadastrar Dentista'}
+                </button>
               </div>
 
-              <div className="col" style={{ gap: 6 }}>
-                {WEEKDAYS_LONG.map((dayName, wd) => {
-                  const wh = selectedProf.workHours?.[wd] || null;
-                  return (
-                    <div
-                      key={wd}
-                      className="row between wrap"
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: 9,
-                        background: 'var(--surface-2)',
-                        gap: 10,
-                      }}
-                    >
-                      <label className="row" style={{ gap: 8, minWidth: 130, cursor: 'pointer' }}>
+              {showNewProf && (
+                <form
+                  onSubmit={handleAddProf}
+                  className="card col"
+                  style={{ padding: 14, background: 'var(--surface-2)', gap: 10 }}
+                >
+                  <b style={{ fontSize: 13 }}>Novo Profissional na Clínica</b>
+                  <div className="grid g-2" style={{ gap: 8 }}>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Nome (ex.: Dra. Juliana Rocha) *"
+                      value={profName}
+                      onChange={(e) => setProfName(e.target.value)}
+                      required
+                    />
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Especialidade (ex.: Ortodontia)"
+                      value={profSpec}
+                      onChange={(e) => setProfSpec(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="CRO (ex.: CRO-SP 112.340)"
+                      value={profCro}
+                      onChange={(e) => setProfCro(e.target.value)}
+                    />
+                    <label className="row small" style={{ gap: 8 }}>
+                      <span>Cor da agenda:</span>
+                      <input
+                        type="color"
+                        value={profColor}
+                        onChange={(e) => setProfColor(e.target.value)}
+                        style={{ width: 34, height: 30, border: 'none', background: 'none' }}
+                      />
+                    </label>
+                  </div>
+                  <div className="row" style={{ justifyContent: 'flex-end' }}>
+                    <button type="submit" className="btn btn-primary btn-sm">
+                      Salvar Dentista
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {selectedProf && (
+                <>
+                  <div className="grid g-2">
+                    <div className="field">
+                      <label>Dentista Selecionado</label>
+                      <div className="row" style={{ gap: 8 }}>
                         <input
-                          type="checkbox"
-                          checked={Boolean(wh)}
-                          onChange={(e) => {
-                            const nextWh = {
-                              ...(selectedProf.workHours || {}),
-                              [wd]: e.target.checked ? { start: '08:00', end: '18:00' } : null,
-                            };
-                            onUpdateProfessional(selectedProf.id, { workHours: nextWh });
-                          }}
+                          type="color"
+                          value={selectedProf.color || '#2ee6c5'}
+                          onChange={(e) =>
+                            onUpdateProfessional(selectedProf.id, { color: e.target.value })
+                          }
+                          style={{ width: 32, height: 34, border: 'none', background: 'none' }}
+                          title="Cor da agenda do dentista"
                         />
-                        <b>{dayName}</b>
-                      </label>
-
-                      {wh ? (
-                        <div className="row" style={{ gap: 8 }}>
-                          <input
-                            type="time"
-                            className="input"
-                            style={{ width: 115, padding: '5px 8px' }}
-                            value={wh.start}
-                            onChange={(e) =>
-                              onUpdateProfessional(selectedProf.id, {
-                                workHours: {
-                                  ...selectedProf.workHours,
-                                  [wd]: { ...wh, start: e.target.value },
-                                },
-                              })
-                            }
-                          />
-                          <span className="small faint">até</span>
-                          <input
-                            type="time"
-                            className="input"
-                            style={{ width: 115, padding: '5px 8px' }}
-                            value={wh.end}
-                            onChange={(e) =>
-                              onUpdateProfessional(selectedProf.id, {
-                                workHours: {
-                                  ...selectedProf.workHours,
-                                  [wd]: { ...wh, end: e.target.value },
-                                },
-                              })
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <span className="small faint">Folga / Sem expediente</span>
-                      )}
+                        <select
+                          className="select"
+                          value={selectedProf.id}
+                          onChange={(e) => setSelectedProfId(e.target.value)}
+                        >
+                          {professionals.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.cro})
+                            </option>
+                          ))}
+                        </select>
+                        {professionals.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-xs"
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => {
+                              const next = professionals.find((p) => p.id !== selectedProf.id);
+                              onDeleteProfessional(selectedProf.id);
+                              if (next) setSelectedProfId(next.id);
+                            }}
+                            title="Remover dentista"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+
+                    <div className="field">
+                      <label>Cadeira Padrão do Dentista</label>
+                      <select
+                        className="select"
+                        value={selectedProf.defaultChairId || ''}
+                        onChange={(e) =>
+                          onUpdateProfessional(selectedProf.id, { defaultChairId: e.target.value })
+                        }
+                      >
+                        {chairs.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.room})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Intervalo fixo de almoço */}
+                  <div
+                    className="row between wrap"
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 9,
+                      background: 'var(--surface-2)',
+                      gap: 10,
+                    }}
+                  >
+                    <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedProf.lunch)}
+                        onChange={(e) =>
+                          onUpdateProfessional(selectedProf.id, {
+                            lunch: e.target.checked ? { start: '12:00', end: '13:30' } : null,
+                          })
+                        }
+                      />
+                      <b>Intervalo diário de almoço / pausa</b>
+                    </label>
+                    {selectedProf.lunch && (
+                      <div className="row" style={{ gap: 8 }}>
+                        <input
+                          type="time"
+                          className="input"
+                          style={{ width: 115, padding: '5px 8px' }}
+                          value={selectedProf.lunch.start}
+                          onChange={(e) =>
+                            onUpdateProfessional(selectedProf.id, {
+                              lunch: { ...selectedProf.lunch, start: e.target.value },
+                            })
+                          }
+                        />
+                        <span className="small faint">até</span>
+                        <input
+                          type="time"
+                          className="input"
+                          style={{ width: 115, padding: '5px 8px' }}
+                          value={selectedProf.lunch.end}
+                          onChange={(e) =>
+                            onUpdateProfessional(selectedProf.id, {
+                              lunch: { ...selectedProf.lunch, end: e.target.value },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="col" style={{ gap: 6 }}>
+                    {WEEKDAYS_LONG.map((dayName, wd) => {
+                      const wh = selectedProf.workHours?.[wd] || null;
+                      return (
+                        <div
+                          key={wd}
+                          className="row between wrap"
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: 9,
+                            background: 'var(--surface-2)',
+                            gap: 10,
+                          }}
+                        >
+                          <label className="row" style={{ gap: 8, minWidth: 130, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(wh)}
+                              onChange={(e) => {
+                                const nextWh = {
+                                  ...(selectedProf.workHours || {}),
+                                  [wd]: e.target.checked ? { start: '08:00', end: '18:00' } : null,
+                                };
+                                onUpdateProfessional(selectedProf.id, { workHours: nextWh });
+                              }}
+                            />
+                            <b>{dayName}</b>
+                          </label>
+
+                          {wh ? (
+                            <div className="row" style={{ gap: 8 }}>
+                              <input
+                                type="time"
+                                className="input"
+                                style={{ width: 115, padding: '5px 8px' }}
+                                value={wh.start}
+                                onChange={(e) =>
+                                  onUpdateProfessional(selectedProf.id, {
+                                    workHours: {
+                                      ...selectedProf.workHours,
+                                      [wd]: { ...wh, start: e.target.value },
+                                    },
+                                  })
+                                }
+                              />
+                              <span className="small faint">até</span>
+                              <input
+                                type="time"
+                                className="input"
+                                style={{ width: 115, padding: '5px 8px' }}
+                                value={wh.end}
+                                onChange={(e) =>
+                                  onUpdateProfessional(selectedProf.id, {
+                                    workHours: {
+                                      ...selectedProf.workHours,
+                                      [wd]: { ...wh, end: e.target.value },
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          ) : (
+                            <span className="small faint">Folga / Sem expediente</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
 

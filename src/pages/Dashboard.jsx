@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { useAuth } from '../store/AuthContext';
 import { BRL, todayISO, fmtDate } from '../lib/utils';
+import { APPT_STATUS } from '../lib/dental';
 import {
   TrendingUp,
   Users,
@@ -110,10 +111,10 @@ export default function Dashboard() {
     { name: 'Ortodontia & Geral', value: 14, color: '#fbbf24' },
   ];
 
-  // Consultas de Hoje
+  // Consultas de Hoje (excluindo canceladas)
   const todayAppointments = state.appointments
-    .filter((a) => a.date === today)
-    .sort((a, b) => a.start.localeCompare(b.start));
+    .filter((a) => a.date === today && a.status !== 'cancelado')
+    .sort((a, b) => (a.start || '08:00').localeCompare(b.start || '08:00'));
 
   // Aniversariantes do Mês Atual
   const curMonthNum = new Date().getMonth() + 1;
@@ -444,18 +445,8 @@ export default function Dashboard() {
                       </div>
                     </div>
 
-                    <span
-                      className={`badge small ${
-                        ap.status === 'concluido'
-                          ? 'b-ok'
-                          : ap.status === 'atendimento'
-                          ? 'b-violet'
-                          : ap.status === 'confirmado'
-                          ? 'b-brand'
-                          : 'b-info'
-                      }`}
-                    >
-                      {ap.status}
+                    <span className={`badge small ${APPT_STATUS[ap.status]?.cls || 'b-info'}`}>
+                      {APPT_STATUS[ap.status]?.label || ap.status}
                     </span>
                   </div>
                 );
