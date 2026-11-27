@@ -1,6 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../store/AuthContext';
 import {
   BookOpen,
   Calendar,
@@ -9,11 +8,9 @@ import {
   HeartHandshake,
   Target,
   DollarSign,
-  Database,
   Search,
   CheckCircle2,
   ArrowRight,
-  AlertTriangle,
   Sparkles,
   Layers,
 } from 'lucide-react';
@@ -21,65 +18,57 @@ import {
 const SECTIONS = [
   {
     id: 'overview',
-    title: 'Visão Geral do Sistema',
+    title: ' Primeiros Passos',
     icon: Layers,
-    keywords: 'visao geral arquitetura evaclinic eva os nuvem localstorage modulos',
-    summary: 'Como os módulos clínicos, comerciais e 3D do EvaClinic se conectam.',
+    keywords: 'visao geral inicio clinica rotina modulos atendimento gestao',
+    summary: 'Como os módulos clínicos, comerciais e de atendimento se conectam no dia a dia.',
   },
   {
     id: 'agenda',
     title: 'Agenda Multi-Dentista & Cadeiras',
     icon: Calendar,
-    keywords: 'agenda google calendar dentista cadeira conflito encaixe recepcao drag drop retorno bloqueio feriado',
-    summary: 'Operação diária estilo Google Calendar: dentistas, cadeiras, conflitos e encaixes.',
+    keywords: 'agenda dentista cadeira conflito encaixe recepcao arrastar retorno bloqueio feriado',
+    summary: 'Operação diária: agendas por dentista, ocupação de cadeiras, conflitos e encaixes.',
   },
   {
     id: 'rbac',
-    title: 'Perfis & Permissões (RBAC)',
+    title: 'Perfis de Acesso da Equipe',
     icon: Shield,
-    keywords: 'rbac permissoes admin clinica dentista recepcao paciente portal seguranca rls',
-    summary: 'O que cada perfil (Clínica, Dentista, Recepção e Paciente) pode ver e executar.',
+    keywords: 'perfis permissoes clinica gestor dentista recepcao paciente portal',
+    summary: 'O que cada perfil (Gestor, Dentista, Recepção e Paciente) pode visualizar e realizar.',
   },
   {
     id: 'clinico',
     title: 'Prontuário, Odontograma & Planos',
     icon: Users,
-    keywords: 'pacientes prontuario anamnese odontograma 3d planos orcamentos evolucao estoque baixa',
-    summary: 'Fluxo clínico integrado do atendimento à geração de parcelas e baixa de estoque.',
+    keywords: 'pacientes prontuario anamnese odontograma 3d planos orcamentos evolucao estoque',
+    summary: 'Fluxo clínico integrado da avaliação até a aprovação do plano e evolução do paciente.',
   },
   {
     id: 'cad3d',
-    title: 'Guia Cirúrgico 3D (CBCT & STL)',
+    title: 'Guia Cirúrgico 3D',
     icon: Target,
-    keywords: 'guia cirurgico 3d cbct dicom stl implante kabsch manifold worker',
-    summary: 'Planejamento digital de implantes com tomografia DICOM, malha STL e CSG booleano.',
+    keywords: 'guia cirurgico 3d tomografia escaneamento implante planejamento impressao',
+    summary: 'Planejamento digital de implantes com tomografia, escaneamento intraoral e exportação 3D.',
   },
   {
     id: 'gestao',
     title: 'CRM, Financeiro, Estoque & EVA AI',
     icon: DollarSign,
-    keywords: 'pipeline crm leads kanban financeiro fluxo caixa comissao estoque assistente ia',
-    summary: 'Gestão comercial, receitas/despesas, alertas de insumos e inteligência artificial.',
+    keywords: 'pipeline crm leads financeiro fluxo caixa comissao estoque assistente ia',
+    summary: 'Acompanhamento de oportunidades comerciais, receitas/despesas, insumos e assistente.',
   },
   {
     id: 'indicamais',
     title: 'Programa Indica+ (Benefícios)',
     icon: HeartHandshake,
-    keywords: 'indica mais indicacoes creditos 5% seis meses carteira lgpd renovacao',
-    summary: 'Programa de indicações com sigilo LGPD e créditos internos com validade de 6 meses.',
-  },
-  {
-    id: 'database',
-    title: 'Banco de Dados & Migrações SQL',
-    icon: Database,
-    keywords: 'supabase sql migracoes rls gist postgres 001 002 configuracao deploy',
-    summary: 'Scripts SQL, políticas RLS, restrições GiST e variáveis de ambiente.',
+    keywords: 'indica mais indicacoes creditos beneficios seis meses carteira privacidade',
+    summary: 'Programa de relacionamento por indicações com créditos internos para tratamentos.',
   },
 ];
 
 export default function Docs() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
   const [activeId, setActiveId] = useState('agenda');
   const [query, setQuery] = useState('');
 
@@ -99,32 +88,24 @@ export default function Docs() {
 
   return (
     <div className="page" style={{ maxWidth: 1320, margin: '0 auto' }}>
-      {/* Cabeçalho da Central de Documentação */}
       <div className="page-head">
         <div>
           <span className="badge b-brand" style={{ marginBottom: 8 }}>
-            <BookOpen size={12} /> Central de Documentação · /docs
+            <BookOpen size={12} /> Central de Ajuda
           </span>
-          <h1>Manual Operacional & Arquitetura — EvaClinic</h1>
+          <h1>Manual de Uso — EvaClinic</h1>
           <p>
-            Guia prático de uso da Agenda Multi-Dentista, Matriz RBAC, Prontuário 3D, Guia Cirúrgico e Indica+.
+            Guia prático para gestores, dentistas e recepção operarem a Agenda, o Prontuário, o Guia Cirúrgico e o Indica+.
           </p>
         </div>
 
         <div className="actions">
-          {isAuthenticated ? (
-            <button className="btn btn-primary" onClick={() => navigate('/agenda')}>
-              Abrir Agenda <ArrowRight size={15} />
-            </button>
-          ) : (
-            <button className="btn btn-primary" onClick={() => navigate('/login')}>
-              Entrar no Sistema <ArrowRight size={15} />
-            </button>
-          )}
+          <button className="btn btn-primary" onClick={() => navigate('/agenda')}>
+            Abrir Agenda <ArrowRight size={15} />
+          </button>
         </div>
       </div>
 
-      {/* Layout em 2 colunas: Navegação lateral + Conteúdo */}
       <div
         className="grid"
         style={{
@@ -133,7 +114,6 @@ export default function Docs() {
           alignItems: 'start',
         }}
       >
-        {/* Menu de Tópicos */}
         <aside className="card col" style={{ padding: 14, gap: 10, position: 'sticky', top: 16 }}>
           <div
             className="row"
@@ -148,7 +128,7 @@ export default function Docs() {
             <Search size={15} color="var(--text-3)" />
             <input
               type="text"
-              placeholder="Buscar na documentação..."
+              placeholder="Buscar no manual..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{
@@ -194,7 +174,6 @@ export default function Docs() {
           </div>
         </aside>
 
-        {/* Conteúdo da Seção Ativa */}
         <div className="card col" style={{ padding: 26, gap: 20 }}>
           {currentSection?.id === 'overview' && <OverviewDoc navigate={navigate} />}
           {currentSection?.id === 'agenda' && <AgendaDoc navigate={navigate} />}
@@ -203,7 +182,6 @@ export default function Docs() {
           {currentSection?.id === 'cad3d' && <Cad3dDoc navigate={navigate} />}
           {currentSection?.id === 'gestao' && <GestaoDoc navigate={navigate} />}
           {currentSection?.id === 'indicamais' && <IndicaMaisDoc navigate={navigate} />}
-          {currentSection?.id === 'database' && <DatabaseDoc />}
         </div>
       </div>
     </div>
@@ -253,26 +231,26 @@ function OverviewDoc({ navigate }) {
   return (
     <>
       <div>
-        <h2>Visão Geral do Ecossistema EvaClinic</h2>
+        <h2>Bem-vindo ao EvaClinic</h2>
         <p className="muted" style={{ marginTop: 6 }}>
-          Plataforma SaaS odontológica que integra agenda multi-dentista, prontuário digital, odontograma 2D/3D,
-          planejamento cirúrgico guiado (DICOM/STL), CRM comercial, financeiro, estoque e programa de fidelidade Indica+.
+          O EvaClinic organiza toda a rotina odontológica em um único fluxo: da captação comercial e agendamento na recepção
+          até o atendimento clínico, planejamento 3D de implantes, controle financeiro e fidelização de pacientes.
         </p>
       </div>
 
       <div className="grid g-2">
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
-          <b style={{ display: 'block', marginBottom: 6 }}>Persistência Híbrida & Instantânea</b>
+          <b style={{ display: 'block', marginBottom: 6 }}>Rotina Clínica Integrada</b>
           <p className="small muted">
-            O estado operacional responde instantaneamente via cache local isolado por conta e sincroniza em segundo plano
-            com o Supabase Central (<code>clinicSync.js</code>), garantindo continuidade mesmo em oscilações de rede.
+            Consultas agendadas conectam-se diretamente ao prontuário do paciente, odontograma interativo, planos de tratamento
+            e evolução clínica.
           </p>
         </div>
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
-          <b style={{ display: 'block', marginBottom: 6 }}>Isolamento Demo × Conta Real</b>
+          <b style={{ display: 'block', marginBottom: 6 }}>Gestão Administrativa & Comercial</b>
           <p className="small muted">
-            Visitantes podem explorar todos os recursos com dados fictícios (<code>admin / 1234</code>), enquanto contas reais
-            iniciam em ambiente limpo sem contaminação de dados demonstrativos.
+            Aprovar um orçamento já organiza o contas a receber, enquanto os procedimentos realizados mantêm o estoque de
+            materiais sempre atualizado.
           </p>
         </div>
       </div>
@@ -292,59 +270,55 @@ function AgendaDoc({ navigate }) {
     <>
       <div className="row between wrap" style={{ gap: 12 }}>
         <div>
-          <h2>Como Usar a Agenda Odontológica (Estilo Google Calendar)</h2>
+          <h2>Como Usar a Agenda Odontológica</h2>
           <p className="muted" style={{ marginTop: 6 }}>
-            A agenda opera com <b>dois eixos simultâneos</b>: a <b>Agenda Individual do Dentista</b> (quem atende)
-            e a <b>Cadeira / Consultório da Clínica</b> (onde atende).
+            A agenda cruza simultaneamente a <b>Agenda Individual do Dentista</b> (quem atende)
+            e a <b>Cadeira / Consultório da Clínica</b> (onde o atendimento acontece).
           </p>
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => navigate('/agenda')}>
-          Praticar na Agenda →
+          Ir para a Agenda →
         </button>
       </div>
 
       <div className="col" style={{ gap: 12 }}>
-        <StepCard step="1" title="Navegação Rápida & Modos de Visualização (Barra Superior)">
-          Use o botão <b>Hoje</b> e as setas <b>‹ ›</b> para avançar dias, semanas ou meses. No seletor à direita, alterne entre:
+        <StepCard step="1" title="Navegação & Modos de Visualização (Barra Superior)">
+          Use o botão <b>Hoje</b> e as setas <b>‹ ›</b> para avançar dias, semanas ou meses. No canto superior direito, escolha a visão ideal:
           <ul style={{ margin: '6px 0 0 18px' }}>
-            <li><b>Dia:</b> colunas lado a lado comparando a agenda individual de cada dentista selecionado.</li>
-            <li><b>Semana:</b> 7 dias (Dom–Sáb) com todas as consultas identificadas pela cor de cada dentista.</li>
+            <li><b>Dia:</b> colunas lado a lado comparando a agenda de cada dentista selecionado.</li>
+            <li><b>Semana:</b> 7 dias (Dom–Sáb) com as consultas destacadas pela cor de cada profissional.</li>
             <li><b>Mês:</b> visão panorâmica mensal de consultas, folgas e feriados.</li>
-            <li><b>Cadeiras:</b> visão física da clínica mostrando quem ocupa cada cadeira/consultório em cada horário.</li>
+            <li><b>Cadeiras:</b> visão física da clínica mostrando quem ocupa cada consultório em cada horário.</li>
           </ul>
         </StepCard>
 
-        <StepCard step="2" title="Filtrar Agendas de Dentistas e Cadeiras (Barra Lateral Esquerda)">
-          Na seção <b>Agendas dos Dentistas</b>, marque/desmarque os checkboxes coloridos para ligar ou desligar profissionais na grade.
-          Passe o mouse sobre um dentista e clique em <b>Só</b> para focar exclusivamente na agenda dele. Faça o mesmo em
-          <b> Agenda da Clínica & Cadeiras</b> ou oculte/exiba <b>Bloqueios & Feriados</b> e <b>Cancelados</b>.
+        <StepCard step="2" title="Filtrar Dentistas e Cadeiras (Barra Lateral Esquerda)">
+          Em <b>Agendas dos Dentistas</b>, marque ou desmarque os profissionais que deseja visualizar.
+          Passe o mouse sobre um nome e clique em <b>Só</b> para focar apenas na agenda daquele dentista. Faça o mesmo em
+          <b> Agenda da Clínica & Cadeiras</b> ou ative/desative a exibição de <b>Bloqueios & Feriados</b> e <b>Cancelados</b>.
         </StepCard>
 
-        <StepCard step="3" title="Agendar Clicando na Grade ou pelo Botão + Criar">
-          Clique diretamente em qualquer horário vazio da grade (ele já pré-preenche a data, hora e o dentista/cadeira da coluna clicada)
-          ou use o botão <b>+ Criar</b> no canto superior esquerdo para escolher entre <i>Nova consulta</i>, <i>Agendar retorno</i>,
-          <i> Encaixe autorizado</i> ou <i>Bloqueio / Folga / Feriado</i>. Se o paciente ainda não existir, use <b>Cadastro rápido</b> sem sair do modal.
+        <StepCard step="3" title="Agendar Clicando no Horário ou pelo Botão + Criar">
+          Clique diretamente sobre um horário livre na grade (data, hora e profissional/cadeira já vêm preenchidos)
+          ou clique em <b>+ Criar</b> para escolher entre <i>Nova consulta</i>, <i>Agendar retorno</i>,
+          <i> Encaixe autorizado</i> ou <i>Bloqueio / Folga / Feriado</i>. Para pacientes novos na recepção, use a opção <b>Cadastro rápido</b>.
         </StepCard>
 
-        <StepCard step="4" title="Arrastar, Redimensionar e Validação Dupla de Conflitos">
-          Arraste qualquer card verticalmente para mudar o horário ou horizontalmente para transferi-lo a outro dia/dentista/cadeira.
-          Puxe a borda inferior do card para ajustar a duração em blocos de 15 minutos. O motor verifica automaticamente:
-          <ul style={{ margin: '6px 0 0 18px' }}>
-            <li><b>Conflito do Dentista:</b> profissional já em atendimento no intervalo.</li>
-            <li><b>Conflito da Cadeira:</b> consultório já ocupado por outro profissional no intervalo.</li>
-            <li><b>Expediente / Almoço / Bloqueios:</b> fora do turno do dentista ou em feriado/manutenção.</li>
-          </ul>
-          Quando há conflito, o modal sugere <b>horários livres próximos</b> em 1 clique ou permite marcar <b>Encaixe sobreposto</b> mediante justificativa auditada.
+        <StepCard step="4" title="Arrastar, Redimensionar e Prevenção de Conflitos">
+          Arraste qualquer consulta para mudar de horário, dia, dentista ou cadeira, ou puxe a borda inferior do cartão para ajustar a duração.
+          O sistema avisa na hora se houver choque na agenda do dentista, cadeira ocupada, horário fora do expediente/almoço ou bloqueio,
+          sugerindo <b>horários livres próximos</b> em 1 clique ou permitindo registrar um <b>Encaixe</b> justificado quando autorizado.
         </StepCard>
 
-        <StepCard step="5" title="Fluxo Clínico de Recepção até Finalização">
-          Clique sobre um agendamento para abrir os detalhes e avançar o status com 1 clique:
-          <code> Agendado → Confirmado → Na recepção → Em atendimento → Finalizado</code> (ou registrar <i>Faltou</i> / <i>Cancelado</i>, que liberam o horário imediatamente).
+        <StepCard step="5" title="Fluxo de Atendimento da Recepção ao Consultório">
+          Clique sobre a consulta para atualizar o andamento em 1 clique:
+          <b> Agendado → Confirmado → Na recepção → Em atendimento → Finalizado</b>, agendar retorno ou enviar lembrete por WhatsApp.
+          Consultas marcadas como <i>Faltou</i> ou <i>Cancelado</i> liberam o horário automaticamente.
         </StepCard>
 
-        <StepCard step="6" title="Central da Recepção (Ícone de Caixa de Entrada) & Configurações (Engrenagem)">
-          A recepção acompanha pedidos de reagendamento/cancelamento enviados pelos pacientes e gerencia a <b>Fila de Espera / Encaixe</b>.
-          Na engrenagem (exclusiva do Admin), cadastre novas <b>Cadeiras</b>, novos <b>Dentistas</b>, <b>Expedientes/Almoço</b>, <b>Matriz RBAC</b> e consulte a <b>Auditoria</b>.
+        <StepCard step="6" title="Lista de Espera, Pedidos de Pacientes e Configurações">
+          No ícone de <b>Caixa de Entrada</b>, a recepção acompanha solicitações de reagendamento/cancelamento e encaixa pacientes da
+          <b> Fila de Espera</b>. No ícone de <b>Engrenagem</b>, a gestão da clínica cadastra cadeiras, dentistas, turnos de atendimento e permissões.
         </StepCard>
       </div>
     </>
@@ -355,40 +329,39 @@ function RbacDoc() {
   return (
     <>
       <div>
-        <h2>Perfis de Acesso & Matriz de Permissões (RBAC)</h2>
+        <h2>Perfis de Acesso da Clínica</h2>
         <p className="muted" style={{ marginTop: 6 }}>
-          Na barra superior da Agenda você pode testar em tempo real o comportamento de cada um dos 4 papéis no seletor <b>Perfil</b>.
-          Em produção no Supabase, as mesmas regras são impostas no banco via RLS (<code>002_agenda_rbac.sql</code>).
+          Cada colaborador ou paciente enxerga e executa apenas o que compete à sua função na clínica.
         </p>
       </div>
 
       <div className="grid g-2">
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
-          <b>1. Clínica (Admin / Gestor)</b>
+          <b>1. Clínica (Gestor / Administrador)</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Acesso irrestrito a todas as agendas de dentistas e cadeiras. Único perfil que cadastra cadeiras, dentistas, expedientes,
-            feriados gerais da clínica, altera a matriz de permissões e consulta o log completo de auditoria.
+            Visão completa de todas as agendas e cadeiras. Configura consultórios, cadastra dentistas e expedientes,
+            define feriados gerais, ajusta permissões da equipe e consulta o histórico de alterações.
           </p>
         </div>
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
           <b>2. Dentista</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Opera sua própria agenda, bloqueios pessoais permitidos, prontuário clínico e finalização de atendimento. Visualização/edição
-            de colegas, encaixes e valores financeiros seguem o que a clínica habilitar.
+            Acompanha sua agenda individual, gerencia bloqueios próprios autorizados, acessa o prontuário clínico e conduz o
+            atendimento até a finalização, respeitando as regras definidas pela clínica.
           </p>
         </div>
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
           <b>3. Time de Recepção</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Agenda, reagenda, confirma presença, aloca cadeiras, registra chegada (<i>Na recepção</i>) e organiza encaixes/lista de espera
-            diretamente nas agendas dos dentistas autorizados — sem acesso a notas clínicas sigilosas nem configurações globais.
+            Marca, reagenda, confirma presença, aloca cadeiras, registra a chegada do paciente na recepção e organiza encaixes
+            e fila de espera nas agendas liberadas — sem acesso a anotações clínicas restritas.
           </p>
         </div>
         <div className="card" style={{ padding: 16, background: 'var(--surface-2)' }}>
-          <b>4. Cliente (Portal do Paciente)</b>
+          <b>4. Portal do Paciente</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Enxerga exclusivamente os próprios agendamentos. Pode confirmar presença, solicitar reagendamento/cancelamento respeitando a
-            antecedência mínima (ex.: 24h) e autoagendar em horários livres sem visualizar a grade interna da clínica.
+            Visualiza unicamente as próprias consultas. Quando habilitado pela clínica, confirma presença, solicita reagendamento
+            respeitando a antecedência mínima e escolhe horários livres para novas avaliações.
           </p>
         </div>
       </div>
@@ -402,7 +375,7 @@ function ClinicoDoc({ navigate }) {
       <div>
         <h2>Pacientes, Odontograma Interativo & Planos de Tratamento</h2>
         <p className="muted" style={{ marginTop: 6 }}>
-          Do cadastro completo com anamnese de alerta médico até a conclusão clínica de cada dente.
+          Do cadastro completo com alertas de anamnese até o acompanhamento clínico de cada dente.
         </p>
       </div>
 
@@ -410,22 +383,22 @@ function ClinicoDoc({ navigate }) {
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Odontograma 2D & Visualizador 3D:</b> registre condições existentes (cárie, canal, ausência) ou adicione procedimentos
-            por dente e face (O, M, D, V, L/P) diretamente a um orçamento em rascunho.
+            <b>Odontograma 2D & Modelo 3D:</b> registre condições existentes ou inclua procedimentos por dente e face (O, M, D, V, L/P)
+            diretamente no plano de tratamento do paciente.
           </div>
         </div>
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Aprovação Financeira Automática:</b> ao aprovar um Plano de Tratamento em <i>Planos & Orçamentos</i>, o sistema gera
-            automaticamente as parcelas a receber no módulo <i>Financeiro</i>.
+            <b>Orçamentos & Parcelamento:</b> ao aprovar um plano em <i>Planos & Orçamentos</i>, os lançamentos previstos são enviados
+            automaticamente ao módulo <i>Financeiro</i>.
           </div>
         </div>
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Conclusão Clínica Integrada:</b> marcar um item do plano como <i>Realizado</i> atualiza o odontograma do dente,
-            gera evolução automática no prontuário e dá baixa nos insumos correspondentes no <i>Estoque</i>.
+            <b>Evolução & Baixa de Materiais:</b> concluir um item do plano atualiza o odontograma, registra a evolução no prontuário
+            e desconta os materiais utilizados no <i>Estoque</i>.
           </div>
         </div>
       </div>
@@ -442,23 +415,22 @@ function Cad3dDoc({ navigate }) {
   return (
     <>
       <div>
-        <h2>Guia Cirúrgico 3D (CBCT DICOM + Malha Intraoral STL)</h2>
+        <h2>Guia Cirúrgico 3D</h2>
         <p className="muted" style={{ marginTop: 6 }}>
-          Fluxo CAD odontológico assistido no navegador para planejamento de implantes e geração de guia cirúrgico imprimível em STL.
+          Planejamento digital de implantes combinando escaneamento intraoral e tomografia para confecção de guia cirúrgico.
         </p>
       </div>
 
       <div className="col" style={{ gap: 10 }}>
-        <StepCard step="1" title="Importação Assíncrona em Web Worker">
-          Carregue o escaneamento intraoral (<code>.stl</code>) e o volume tomográfico CBCT (<code>.dcm</code> ou <code>.zip</code>).
-          A extração da superfície óssea via Marching Cubes roda isolada em <code>cbct.worker.js</code> sem travar a interface.
+        <StepCard step="1" title="Carregamento da Malha e da Tomografia">
+          Selecione o paciente e importe o modelo da arcada e a tomografia computadorizada para reconstrução 3D.
         </StepCard>
-        <StepCard step="2" title="Registro Kabsch 3D & Posicionamento de Implantes">
-          Alinhe malha STL e tomografia por pontos fiduciais (algoritmo de Kabsch com cálculo de erro RMS), visualize cortes MPR
-          (axial, coronal, sagital) e posicione implantes com zona de segurança e anilha guia.
+        <StepCard step="2" title="Alinhamento & Posicionamento Protético">
+          Alinhe os modelos por pontos anatômicos correspondentes, confira os cortes tomográficos (axial, coronal e sagital)
+          e defina a posição, inclinação e dimensões do implante.
         </StepCard>
-        <StepCard step="3" title="Geração Booleana CSG (Manifold) & Persistência Leve">
-          Exporte o guia cirúrgico em STL pronto para impressão 3D. Apenas os parâmetros e matrizes de transformação são salvos por paciente.
+        <StepCard step="3" title="Exportação para Impressão 3D">
+          Gere e baixe o arquivo final do guia cirúrgico pronto para impressão, mantendo o planejamento salvo na ficha do paciente.
         </StepCard>
       </div>
 
@@ -477,33 +449,33 @@ function GestaoDoc({ navigate }) {
       <div>
         <h2>CRM Comercial, Financeiro, Estoque & Assistente EVA AI</h2>
         <p className="muted" style={{ marginTop: 6 }}>
-          Ferramentas integradas para conversão de oportunidades, saúde de caixa e controle de materiais.
+          Visão executiva para acompanhar conversões, saúde financeira e reposição de materiais.
         </p>
       </div>
 
       <div className="grid g-2">
         <div className="card" style={{ padding: 15, background: 'var(--surface-2)' }}>
-          <b>Pipeline (CRM Kanban)</b>
+          <b>Pipeline (CRM)</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Arraste leads entre etapas comerciais e converta oportunidades ganhas em pacientes cadastrados com 1 clique.
+            Organize contatos comerciais em etapas visuais e converta pacientes fechados em 1 clique.
           </p>
         </div>
         <div className="card" style={{ padding: 15, background: 'var(--surface-2)' }}>
           <b>Financeiro & Comissões</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Controle receitas, despesas, inadimplência e repasse proporcional por dentista.
+            Acompanhe entradas, despesas fixas/variáveis, parcelas em aberto e repasse por profissional.
           </p>
         </div>
         <div className="card" style={{ padding: 15, background: 'var(--surface-2)' }}>
           <b>Estoque de Materiais</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Monitoramento de quantidade mínima com alertas automáticos na barra superior e baixa vinculada aos procedimentos clínicos.
+            Receba alertas automáticos quando qualquer insumo atingir o estoque mínimo de segurança.
           </p>
         </div>
         <div className="card" style={{ padding: 15, background: 'var(--surface-2)' }}>
           <b>Assistente EVA AI</b>
           <p className="small muted" style={{ marginTop: 4 }}>
-            Consulte faltas para recall no WhatsApp, resumo de faturamento do mês e lista de reposição de insumos em linguagem natural.
+            Solicite análises rápidas de faltas para recall, resumo financeiro do mês e sugestões de reposição.
           </p>
         </div>
       </div>
@@ -527,7 +499,7 @@ function IndicaMaisDoc({ navigate }) {
         <div>
           <h2>Programa Indica+ (Relacionamento & Benefícios)</h2>
           <p className="muted" style={{ marginTop: 6 }}>
-            Módulo conectado ao Supabase Auth & Database com proteção LGPD, créditos internos de 5% e expiração automática em 6 meses.
+            Programa de indicações para pacientes, equipe comercial e administração, com respeito integral à privacidade e à LGPD.
           </p>
         </div>
         <button className="btn btn-primary btn-sm" onClick={() => navigate('/indica-mais')}>
@@ -539,68 +511,21 @@ function IndicaMaisDoc({ navigate }) {
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Sigilo do Indicado (LGPD):</b> o paciente indicador consulta apenas a view pública <code>patient_referral_status</code>
-            (5 estágios gerais), nunca tendo acesso a telefone, respostas clínicas ou valores do indicado.
+            <b>Acompanhamento Sigiloso:</b> quem indica visualiza apenas etapas gerais do programa, preservando o sigilo clínico e financeiro do indicado.
           </div>
         </div>
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Crédito Automático & Validade de 6 Meses:</b> ao mudar a etapa interna para <i>Iniciou tratamento</i>, o trigger no banco
-            libera uma única vez 5% em créditos internos (uso exclusivo em tratamentos do titular, pai/mãe ou filho(a), sem saque).
+            <b>Carteira de Créditos Internos:</b> indicações validadas geram créditos exclusivos para uso em tratamentos na clínica (pelo titular ou parente de 1º grau), sem possibilidade de saque, com validade de 6 meses.
           </div>
         </div>
         <div className="list-item" style={{ background: 'var(--surface-2)', padding: 14 }}>
           <CheckCircle2 size={18} color="var(--brand)" />
           <div className="small">
-            <b>Proteção do Proprietário & Renovação Admin:</b> lotes vencidos saem automaticamente do saldo válido e só podem ser
-            renovados por administradores ativos (<code>admin_renew_credit</code> com auditoria). O administrador proprietário é imutável por trigger.
+            <b>Gestão Comercial & Administrativa:</b> a equipe comercial conduz o funil de atendimento das indicações e leads, enquanto a administração acompanha indicadores e renovações excepcionais.
           </div>
         </div>
-      </div>
-    </>
-  );
-}
-
-function DatabaseDoc() {
-  return (
-    <>
-      <div>
-        <h2>Banco de Dados Supabase & Scripts de Migração</h2>
-        <p className="muted" style={{ marginTop: 6 }}>
-          Ordem recomendada de execução no <b>SQL Editor</b> do projeto Supabase para habilitar todas as camadas de segurança em banco.
-        </p>
-      </div>
-
-      <div className="col" style={{ gap: 12 }}>
-        <StepCard step="1" title="supabase/migrations/001_indica_mais.sql">
-          Cria tabelas, enums, triggers de liberação automática de 5%, proteção do proprietário, views seguras e políticas RLS do módulo <b>Indica+</b>.
-        </StepCard>
-        <StepCard step="2" title="supabase/02_definir_administrador.sql">
-          Após cadastrar o e-mail do proprietário em <i>Authentication → Users</i>, define <code>role = 'admin'</code> e <code>is_owner = true</code>.
-        </StepCard>
-        <StepCard step="3" title="supabase/migrations/002_agenda_rbac.sql">
-          Cria a estrutura relacional da <b>Agenda Multi-Dentista</b> com extensão <code>btree_gist</code> (impedindo conflito duplo de dentista e cadeira no PostgreSQL), auditoria automática em trigger e RLS dos 4 perfis.
-        </StepCard>
-      </div>
-
-      <div
-        className="row"
-        style={{
-          gap: 10,
-          padding: 14,
-          borderRadius: 12,
-          background: 'var(--warn-soft)',
-          color: 'var(--warn)',
-          fontSize: 12.5,
-        }}
-      >
-        <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-        <span>
-          <b>Regra de Segurança:</b> utilize apenas variáveis públicas (<code>VITE_SUPABASE_URL</code> e{' '}
-          <code>VITE_SUPABASE_ANON_KEY</code> / <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>) no frontend. Jamais exponha a chave{' '}
-          <code>service_role</code> no navegador.
-        </span>
       </div>
     </>
   );
