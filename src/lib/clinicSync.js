@@ -1,5 +1,6 @@
 import { evaOsSupabase } from './supabase';
 import { createCleanState } from '../store/AppContext';
+import { PROCEDURES } from './dental';
 
 /**
  * clinicSync.js
@@ -99,19 +100,24 @@ export async function fetchCloudClinicData(userId, user) {
     }));
 
     // Mapeia agendamentos
-    const appointments = (apptsRes.data || []).map((a) => ({
-      id: a.id,
-      patientId: a.patient_id,
-      professionalId: a.professional_id,
-      chair: a.chair || 'Cadeira 1',
-      date: a.date,
-      time: a.time,
-      duration: a.duration || 30,
-      procedureId: a.procedure_id,
-      status: a.status || 'agendado',
-      confirmed: Boolean(a.confirmed),
-      notes: a.notes || '',
-    }));
+    const appointments = (apptsRes.data || []).map((a) => {
+      const matchedProc = PROCEDURES.find((pr) => pr.id === a.procedure_id);
+      return {
+        id: a.id,
+        patientId: a.patient_id,
+        professionalId: a.professional_id,
+        chair: a.chair || 'Cadeira 1',
+        date: a.date,
+        start: a.time || a.start || '08:00',
+        time: a.time || a.start || '08:00',
+        duration: a.duration || 30,
+        procedureId: a.procedure_id,
+        procedure: a.procedure || matchedProc?.name || 'Avaliação e diagnóstico',
+        status: a.status || 'agendado',
+        confirmed: Boolean(a.confirmed),
+        notes: a.notes || '',
+      };
+    });
 
     // Mapeia planos de tratamento
     const plans = (plansRes.data || []).map((pl) => ({
@@ -239,21 +245,26 @@ export async function saveClinicDataToCloud(userId, state) {
 
     // 2. Agendamentos
     if (Array.isArray(state.appointments) && state.appointments.length > 0) {
-      const apptRows = state.appointments.map((a) => ({
-        id: a.id,
-        clinic_user_id: userId,
-        patient_id: a.patientId,
-        professional_id: a.professionalId || 'pr_main',
-        chair: a.chair || 'Cadeira 1',
-        date: a.date,
-        time: a.time,
-        duration: a.duration || 30,
-        procedure_id: a.procedureId || null,
-        status: a.status || 'agendado',
-        confirmed: Boolean(a.confirmed),
-        notes: a.notes || null,
-        updated_at: new Date().toISOString(),
-      }));
+      const apptRows = state.appointments.map((a) => {
+        const matchedProc = a.procedureId
+          ? PROCEDURES.find((pr) => pr.id === a.procedureId)
+          : PROCEDURES.find((pr) => pr.name === a.procedure);
+        return {
+          id: a.id,
+          clinic_user_id: userId,
+          patient_id: a.patientId,
+          professional_id: a.professionalId || 'pr_main',
+          chair: a.chair || 'Cadeira 1',
+          date: a.date,
+          time: a.start || a.time || '08:00',
+          duration: a.duration || 30,
+          procedure_id: matchedProc?.id || a.procedureId || null,
+          status: a.status || 'agendado',
+          confirmed: Boolean(a.confirmed || a.status === 'confirmado'),
+          notes: a.notes || null,
+          updated_at: new Date().toISOString(),
+        };
+      });
       await evaOsSupabase.from('clinic_appointments').upsert(apptRows);
     }
 

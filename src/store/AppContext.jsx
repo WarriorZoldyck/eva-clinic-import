@@ -3,8 +3,9 @@ import { createSeed } from '../lib/seed';
 import { addDays, todayISO, uid } from '../lib/utils';
 import { procById, CONDITIONS } from '../lib/dental';
 import { useAuth } from './AuthContext';
-import { clinicSupabase } from '../lib/supabase';
 import { fetchCloudClinicData, queueCloudSync } from '../lib/clinicSync';
+import { ensureAgendaState, mergeCloudWithLocalAgenda, normalizeAppointment } from '../lib/agenda/model';
+import { agendaReducer } from '../lib/agenda/reducer';
 
 const AppCtx = globalThis.__EVA_APP_CTX__ || (globalThis.__EVA_APP_CTX__ = createContext(null));
 
@@ -14,7 +15,7 @@ export function createCleanState(user) {
   const userCro = user?.cro || 'CRO-SP 00.000';
   const clinicTitle = user?.clinicName || 'Minha Clínica Odontológica';
 
-  return {
+  return ensureAgendaState({
     clinicName: clinicTitle,
     patients: [],
     appointments: [],
@@ -42,7 +43,7 @@ export function createCleanState(user) {
     documents: [],
     surgicalGuides: [],
     leads: [],
-  };
+  });
 }
 
 export function isDemoSeedData(data) {
@@ -57,11 +58,11 @@ function loadUserData(user) {
   if (isDemo) {
     try {
       const raw = localStorage.getItem('eva-clinic-demo-v2');
-      if (raw) return JSON.parse(raw);
+      if (raw) return ensureAgendaState(JSON.parse(raw));
     } catch {
       /* ignore */
     }
-    return createSeed();
+    return ensureAgendaState(createSeed());
   }
 
   // Usuário real com conta própria
@@ -80,7 +81,7 @@ function loadUserData(user) {
         }
         return clean;
       }
-      return parsed;
+      return ensureAgendaState(parsed);
     }
   } catch {
     /* ignore */
@@ -91,9 +92,12 @@ function loadUserData(user) {
 const planTotal = (p) => p.items.reduce((s, i) => s + i.price, 0) * (1 - (p.discount || 0) / 100);
 
 function reducer(state, a) {
+  const agendaNext = agendaReducer(state, a);
+  if (agendaNext !== undefined) return agendaNext;
+
   switch (a.type) {
     case 'SET_STATE':
-      return a.payload;
+      return ensureAgendaState(a.payload);
 
     case 'RESET_TO_CLEAN':
       return createCleanState(a.user);
@@ -103,10 +107,10 @@ function reducer(state, a) {
       if (a.user && !a.user.isDemo && a.user.id !== 'usr_admin') {
         return state;
       }
-      return createSeed();
+      return ensureAgendaState(createSeed());
 
     case 'RESET':
-      return !a.user || a.user.isDemo || a.user.id === 'usr_admin' ? createSeed() : createCleanState(a.user);
+      return !a.user || a.user.isDemo || a.user.id === 'usr_admin' ? ensureAgendaState(createSeed()) : createCleanState(a.user);
 
     case 'ADD_PATIENT':
       return { ...state, patients: [a.patient, ...state.patients] };
@@ -114,9 +118,9 @@ function reducer(state, a) {
       return { ...state, patients: state.patients.map((p) => (p.id === a.id ? { ...p, ...a.patch } : p)) };
 
     case 'ADD_APPT':
-      return { ...state, appointments: [...state.appointments, a.appt] };
+      return { ...state, appointments: [...state.appointments, normalizeAppointment(a.appt, state.chairs || [])] };
     case 'UPDATE_APPT':
-      return { ...state, appointments: state.appointments.map((x) => (x.id === a.id ? { ...x, ...a.patch } : x)) };
+      return { ...state, appointments: state.appointments.map((x) => (x.id === a.id ? normalizeAppointment({ ...x, ...a.patch }, state.chairs || []) : x)) };
     case 'DELETE_APPT':
       return { ...state, appointments: state.appointments.filter((x) => x.id !== a.id) };
 
@@ -310,10 +314,11 @@ export function AppProvider({ children }) {
     // 2. Consulta a nuvem central (evaOsSupabase) para sincronizar dados reais entre qualquer máquina
     fetchCloudClinicData(currentUser.id, currentUser).then((cloudData) => {
       if (cloudData && !isDemoSeedData(cloudData)) {
-        dispatch({ type: 'SET_STATE', payload: cloudData });
+        const merged = ensureAgendaState(mergeCloudWithLocalAgenda(cloudData, local));
+        dispatch({ type: 'SET_STATE', payload: merged });
         // Atualiza o cache local desta máquina
         try {
-          localStorage.setItem(`eva-clinic-user-${currentUser.id}`, JSON.stringify(cloudData));
+          localStorage.setItem(`eva-clinic-user-${currentUser.id}`, JSON.stringify(merged));
         } catch {
           /* ignore */
         }

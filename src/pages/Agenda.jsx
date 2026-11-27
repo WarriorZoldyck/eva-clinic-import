@@ -1,562 +1,622 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
-import { todayISO, addDays, fmtDate, fmtLongDate, timeToMin, minToTime, uid } from '../lib/utils';
-import { APPT_STATUS, PROCEDURES } from '../lib/dental';
-import { CHAIRS } from '../lib/seed';
+import { useAuth } from '../store/AuthContext';
+import { todayISO } from '../lib/utils';
+import { INACTIVE_STATUSES } from '../lib/agenda/constants';
 import {
-  Calendar as CalIcon,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  Clock,
-  User,
-  CheckCircle,
-  Phone,
-  MessageCircle,
-  X,
-  MapPin,
-  FileText,
-} from 'lucide-react';
+  addDays,
+  addMonths,
+  dayLabel,
+  monthLabel,
+  weekDays,
+  weekLabel,
+} from '../lib/agenda/time';
+import { ensureAgendaState, resolveChairId } from '../lib/agenda/model';
+import { AGENDA_ROLES, buildAccess } from '../lib/agenda/permissions';
+import { evaluateIssues, validateAppointment } from '../lib/agenda/conflicts';
+
+import AgendaToolbar from './agenda/AgendaToolbar';
+import AgendaSidebar from './agenda/AgendaSidebar';
+import TimeGrid from './agenda/TimeGrid';
+import MonthView from './agenda/MonthView';
+import AppointmentEditor from './agenda/AppointmentEditor';
+import AppointmentDetails from './agenda/AppointmentDetails';
+import BlockEditor from './agenda/BlockEditor';
+import OpsPanel from './agenda/OpsPanel';
+import AgendaSettings from './agenda/AgendaSettings';
+import PatientPortal from './agenda/PatientPortal';
+import './agenda/agenda.css';
 
 export default function Agenda() {
-  const { state, dispatch, toast } = useApp();
+  const { state: rawState, dispatch, toast } = useApp();
+  const { currentUser } = useAuth();
   const navigate = useNavigate();
 
-  const [currentDate, setCurrentDate] = useState(todayISO());
-  const [selectedProf, setSelectedProf] = useState('all');
-  const [selectedChair, setSelectedChair] = useState('all');
-  const [viewType, setViewType] = useState('chairs'); // 'chairs' | 'professionals'
+  const state = useMemo(() => ensureAgendaState(rawState), [rawState]);
+  const {
+    professionals,
+    chairs,
+    appointments,
+    patients,
+    agendaBlocks,
+    agendaSettings,
+    waitlist,
+    appointmentRequests,
+    agendaAudit,
+  } = state;
 
-  // Modais
-  const [selectedAppt, setSelectedAppt] = useState(null);
-  const [createModal, setCreateModal] = useState(null); // { date, start, chair, profId }
+  // Navegação e layout estilo Google Calendar
+  const [currentDate, setCurrentDate] = useState(todayISO);
+  const [viewMode, setViewMode] = useState('day'); // 'day' | 'week' | 'month' | 'chairs'
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [search, setSearch] = useState('');
 
-  // Formulário do novo agendamento
-  const [formPatientId, setFormPatientId] = useState('');
-  const [formProfId, setFormProfId] = useState(state.professionals[0]?.id || 'pr1');
-  const [formChair, setFormChair] = useState('Cadeira 1');
-  const [formProc, setFormProc] = useState(PROCEDURES[0].name);
-  const [formStart, setFormStart] = useState('09:00');
-  const [formDuration, setFormDuration] = useState(30);
+  // Papel ativo (inicia como Clínica/Admin para o gestor logado, podendo simular/operar qualquer papel)
+  const [actor, setActor] = useState(() => ({
+    role: 'admin',
+    professionalId: professionals[0]?.id || '',
+    patientId: patients[0]?.id || '',
+  }));
 
-  // Filtragem dos agendamentos do dia
-  const dayAppointments = useMemo(() => {
-    return state.appointments.filter((a) => {
-      if (a.date !== currentDate) return false;
-      if (selectedProf !== 'all' && a.professionalId !== selectedProf) return false;
-      if (selectedChair !== 'all' && a.chair !== selectedChair) return false;
+  const access = useMemo(
+    () => buildAccess(actor, agendaSettings, professionals),
+    [actor, agendaSettings, professionals]
+  );
+
+  const actorName = useMemo(() => {
+    if (actor.role === 'dentist') {
+      return professionals.find((p) => p.id === actor.professionalId)?.name || 'Dentista';
+    }
+    if (actor.role === 'patient') {
+      return patients.find((p) => p.id === actor.patientId)?.name || 'Paciente';
+    }
+    if (actor.role === 'reception') return 'Recepção';
+    return currentUser?.name || 'Admin Clínica';
+  }, [actor, professionals, patients, currentUser?.name]);
+
+  // Checkboxes de visibilidade (dentistas, cadeiras e camadas)
+  const [hiddenDentists, setHiddenDentists] = useState([]);
+  const [hiddenChairs, setHiddenChairs] = useState([]);
+  const [layers, setLayers] = useState({ blocks: true, cancelled: false });
+
+  const visibleDentists = useMemo(
+    () => access.viewableDentists.filter((id) => !hiddenDentists.includes(id)),
+    [access.viewableDentists, hiddenDentists]
+  );
+
+  const visibleChairs = useMemo(
+    () =>
+      chairs
+        .filter((c) => c.active !== false && !hiddenChairs.includes(c.id))
+        .map((c) => c.id),
+    [chairs, hiddenChairs]
+  );
+
+  // Modais ativos
+  const [editorInitial, setEditorInitial] = useState(null);
+  const [selectedApptId, setSelectedApptId] = useState(null);
+  const [blockInitial, setBlockInitial] = useState(null);
+  const [opsOpen, setOpsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const selectedAppt = useMemo(
+    () => appointments.find((a) => a.id === selectedApptId) || null,
+    [appointments, selectedApptId]
+  );
+
+  // Caso o perfil não tenha permissão de ver cadeiras e esteja em 'chairs', cai para 'day'
+  const effectiveView = viewMode === 'chairs' && !access.canViewClinic ? 'day' : viewMode;
+
+  // Filtragem de agendamentos respeitando RBAC + checkboxes + busca rápida
+  const filteredAppointments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return appointments.filter((a) => {
+      if (!access.canViewDentist(a.professionalId)) return false;
+      if (!visibleDentists.includes(a.professionalId)) return false;
+      const cid = resolveChairId(a, chairs);
+      if (access.canViewClinic && cid && !visibleChairs.includes(cid)) return false;
+      if (!layers.cancelled && INACTIVE_STATUSES.has(a.status)) return false;
+
+      if (q) {
+        const pt = patients.find((p) => p.id === a.patientId);
+        const prof = professionals.find((p) => p.id === a.professionalId);
+        const hay = `${pt?.name || ''} ${pt?.phone || ''} ${prof?.name || ''} ${a.procedure || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [state.appointments, currentDate, selectedProf, selectedChair]);
+  }, [
+    appointments,
+    access,
+    visibleDentists,
+    visibleChairs,
+    chairs,
+    layers.cancelled,
+    search,
+    patients,
+    professionals,
+  ]);
 
-  // Colunas a exibir (por cadeira ou por profissional)
-  const columns = useMemo(() => {
-    if (viewType === 'chairs') {
-      return CHAIRS.filter((c) => selectedChair === 'all' || c === selectedChair).map((c) => ({
-        id: c,
-        title: c,
-        sub: 'Equipamento e suporte',
+  const appointmentDates = useMemo(
+    () => new Set(filteredAppointments.map((a) => a.date)),
+    [filteredAppointments]
+  );
+
+  // Colunas para a grade horária conforme o modo ativo
+  const gridColumns = useMemo(() => {
+    if (effectiveView === 'week') {
+      return weekDays(currentDate).map((iso) => ({
+        key: `d_${iso}`,
+        date: iso,
+        kind: 'date',
       }));
+    }
+    if (effectiveView === 'chairs') {
+      return chairs
+        .filter((c) => c.active !== false && visibleChairs.includes(c.id))
+        .map((c) => ({
+          key: `ch_${c.id}`,
+          date: currentDate,
+          kind: 'chair',
+          chair: c,
+          title: c.name,
+          sub: c.room || 'Consultório',
+          color: c.color || '#0ea5e9',
+        }));
+    }
+    // 'day': comparativo lado a lado por dentista selecionado
+    return professionals
+      .filter((p) => p.active !== false && visibleDentists.includes(p.id))
+      .map((p) => {
+        const defChair = chairs.find((c) => c.id === p.defaultChairId);
+        return {
+          key: `pr_${p.id}`,
+          date: currentDate,
+          kind: 'dentist',
+          prof: p,
+          title: p.short || p.name,
+          sub: defChair ? `${p.specialty.split('·')[0].trim()} · ${defChair.name}` : p.specialty,
+          color: p.color,
+        };
+      });
+  }, [effectiveView, currentDate, chairs, visibleChairs, professionals, visibleDentists]);
+
+  const title = useMemo(() => {
+    if (effectiveView === 'day' || effectiveView === 'chairs') return dayLabel(currentDate);
+    if (effectiveView === 'week') return weekLabel(currentDate);
+    return monthLabel(currentDate);
+  }, [effectiveView, currentDate]);
+
+  const navigatePeriod = (dir) => {
+    if (effectiveView === 'day' || effectiveView === 'chairs') {
+      setCurrentDate((d) => addDays(d, dir));
+    } else if (effectiveView === 'week') {
+      setCurrentDate((d) => addDays(d, dir * 7));
     } else {
-      return state.professionals.filter((p) => selectedProf === 'all' || p.id === selectedProf).map((p) => ({
-        id: p.id,
-        title: p.short,
-        sub: p.specialty,
-        color: p.color,
-      }));
+      setCurrentDate((d) => addMonths(d, dir));
     }
-  }, [viewType, selectedChair, selectedProf, state.professionals]);
+  };
 
-  // Horários de 08:00 às 19:00 (intervalos de 30 min)
-  const slots = useMemo(() => {
-    const list = [];
-    for (let m = 8 * 60; m < 19 * 60; m += 30) {
-      list.push(m);
-    }
-    return list;
-  }, []);
+  const makeAudit = (summary) => ({
+    actor: actorName,
+    role: AGENDA_ROLES[actor.role]?.short || actor.role,
+    summary,
+  });
 
-  const handleCreateAppointment = (e) => {
-    e.preventDefault();
-    if (!formPatientId) {
-      toast('Selecione um paciente para agendar.');
+  // Movimentação / redimensionamento via Drag-and-Drop com validação imediata de conflitos
+  const handleMoveOrResize = (appt, patch) => {
+    const targetProfId = patch.professionalId || appt.professionalId;
+    if (!access.canEditDentist(targetProfId)) {
+      toast('Seu perfil não tem permissão para alterar a agenda deste dentista.');
       return;
     }
 
-    const newAppt = {
-      id: uid('ap'),
-      patientId: formPatientId,
-      professionalId: formProfId,
-      chair: formChair,
-      date: currentDate,
-      start: formStart,
-      duration: Number(formDuration),
-      procedure: formProc,
-      status: 'confirmado',
-      notes: '',
-    };
-
-    dispatch({ type: 'ADD_APPT', appt: newAppt });
-    setCreateModal(null);
-    toast('Consulta agendada com sucesso!');
-  };
-
-  const handleUpdateStatus = (apptId, newStatus) => {
-    dispatch({
-      type: 'UPDATE_APPT',
-      id: apptId,
-      patch: { status: newStatus },
+    const candidate = { ...appt, ...patch };
+    const issues = validateAppointment(candidate, {
+      appointments,
+      blocks: agendaBlocks,
+      professionals,
+      chairs,
+      patients,
     });
-    if (selectedAppt) setSelectedAppt({ ...selectedAppt, status: newStatus });
-    toast(`Status atualizado para "${APPT_STATUS[newStatus].label}"`);
+    const verdict = evaluateIssues(issues, access);
+
+    if (verdict.clean) {
+      dispatch({
+        type: 'AGENDA_PATCH_APPT',
+        id: appt.id,
+        patch,
+        audit: makeAudit(
+          `Moveu/ajustou consulta de ${patients.find((p) => p.id === appt.patientId)?.name || 'paciente'} para ${candidate.date} às ${candidate.start} (${candidate.duration} min)`
+        ),
+      });
+      toast('Horário atualizado na agenda!');
+      return;
+    }
+
+    if (verdict.needsOverride) {
+      toast('Conflito detectado: confirme o motivo caso deseje registrar um encaixe.');
+      setEditorInitial(candidate);
+      return;
+    }
+
+    toast(verdict.blocking[0]?.message || 'Não é possível mover para este horário.');
   };
 
-  const handleDeleteAppointment = (apptId) => {
-    dispatch({ type: 'DELETE_APPT', id: apptId });
-    setSelectedAppt(null);
-    toast('Agendamento cancelado.');
-  };
+  const pendingOpsCount =
+    appointmentRequests.filter((r) => r.status === 'pendente').length + waitlist.length;
+
+  const activePatient =
+    patients.find((p) => p.id === actor.patientId) || patients[0] || null;
 
   return (
-    <div className="page">
-      {/* Cabeçalho da Agenda */}
-      <div className="page-head">
-        <div>
-          <h1>Agenda Odontológica Integrada</h1>
-          <p>
-            Gestão simultânea de profissionais, cadeiras clínicas e status em tempo real.
-          </p>
-        </div>
+    <div className="gcal-shell">
+      <AgendaToolbar
+        title={title}
+        viewMode={effectiveView}
+        onViewModeChange={setViewMode}
+        onPrev={() => navigatePeriod(-1)}
+        onNext={() => navigatePeriod(1)}
+        onToday={() => setCurrentDate(todayISO())}
+        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+        search={search}
+        onSearchChange={setSearch}
+        actor={actor}
+        onActorChange={(nextActor) => {
+          setActor(nextActor);
+          setHiddenDentists([]);
+        }}
+        professionals={professionals}
+        patients={patients}
+        access={access}
+        pendingCount={pendingOpsCount}
+        onOpenOps={() => setOpsOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
-        <div className="actions">
-          {/* Navegação de Data */}
-          <div className="seg">
-            <button onClick={() => setCurrentDate(addDays(currentDate, -1))} title="Dia anterior">
-              <ChevronLeft size={16} />
-            </button>
-            <button
-              className={currentDate === todayISO() ? 'on' : ''}
-              onClick={() => setCurrentDate(todayISO())}
-            >
-              Hoje
-            </button>
-            <button onClick={() => setCurrentDate(addDays(currentDate, 1))} title="Próximo dia">
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          <input
-            type="date"
-            className="input"
-            style={{ width: 145 }}
-            value={currentDate}
-            onChange={(e) => setCurrentDate(e.target.value)}
+      {access.isPatient ? (
+        <PatientPortal
+          patient={activePatient}
+          appointments={appointments}
+          requests={appointmentRequests}
+          professionals={professionals}
+          chairs={chairs}
+          blocks={agendaBlocks}
+          patientRules={access.patientRules}
+          onConfirmPresence={(ap) => {
+            dispatch({
+              type: 'AGENDA_PATCH_APPT',
+              id: ap.id,
+              patch: { status: 'confirmado' },
+              audit: makeAudit(`Paciente confirmou presença (${ap.date} ${ap.start})`),
+            });
+            toast('Presença confirmada com sucesso!');
+          }}
+          onSubmitRequest={(req) => {
+            dispatch({
+              type: 'AGENDA_ADD_REQUEST',
+              request: req,
+              audit: makeAudit(`Solicitou ${req.type} de consulta`),
+            });
+            toast('Solicitação enviada para a recepção!');
+          }}
+          onBookOnline={(appt) => {
+            dispatch({
+              type: 'AGENDA_SAVE_APPT',
+              appt,
+              audit: makeAudit(`Agendou consulta online em ${appt.date} às ${appt.start}`),
+            });
+            toast('Consulta agendada com sucesso!');
+          }}
+        />
+      ) : (
+        <div className="gcal-body">
+          <AgendaSidebar
+            collapsed={sidebarCollapsed}
+            currentDate={currentDate}
+            onSelectDate={(iso) => setCurrentDate(iso)}
+            professionals={professionals}
+            chairs={chairs}
+            visibleDentists={visibleDentists}
+            onToggleDentist={(id) =>
+              setHiddenDentists((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              )
+            }
+            onOnlyDentist={(id) =>
+              setHiddenDentists(access.viewableDentists.filter((x) => x !== id))
+            }
+            visibleChairs={visibleChairs}
+            onToggleChair={(id) =>
+              setHiddenChairs((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              )
+            }
+            onOnlyChair={(id) => {
+              setHiddenChairs(chairs.map((c) => c.id).filter((x) => x !== id));
+              if (access.canViewClinic) setViewMode('chairs');
+            }}
+            layers={layers}
+            onToggleLayer={(key) => setLayers((l) => ({ ...l, [key]: !l[key] }))}
+            access={access}
+            appointmentDates={appointmentDates}
+            onCreateAppt={(preset) =>
+              setEditorInitial({
+                date: currentDate,
+                start: '09:00',
+                professionalId: access.editableDentists[0] || professionals[0]?.id,
+                ...preset,
+              })
+            }
+            onCreateBlock={() => setBlockInitial({ date: currentDate })}
+            onOpenOps={() => setOpsOpen(true)}
           />
 
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setFormStart('09:00');
-              setFormPatientId(state.patients[0]?.id || '');
-              setCreateModal(true);
-            }}
-            id="btn-new-appointment"
-          >
-            <Plus size={16} />
-            Novo Agendamento
-          </button>
-        </div>
-      </div>
-
-      {/* Barra de Filtros e Modo de Visualização */}
-      <div className="card row between wrap mb" style={{ padding: '12px 18px' }}>
-        <div className="row wrap">
-          {/* Alternar visão */}
-          <div className="seg">
-            <button
-              className={viewType === 'chairs' ? 'on' : ''}
-              onClick={() => setViewType('chairs')}
-            >
-              Por Cadeiras
-            </button>
-            <button
-              className={viewType === 'professionals' ? 'on' : ''}
-              onClick={() => setViewType('professionals')}
-            >
-              Por Dentistas
-            </button>
-          </div>
-
-          {/* Filtro Profissional */}
-          <select
-            className="select"
-            style={{ width: 180 }}
-            value={selectedProf}
-            onChange={(e) => setSelectedProf(e.target.value)}
-          >
-            <option value="all">Todos os Dentistas</option>
-            {state.professionals.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.short}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Cadeira */}
-          <select
-            className="select"
-            style={{ width: 160 }}
-            value={selectedChair}
-            onChange={(e) => setSelectedChair(e.target.value)}
-          >
-            <option value="all">Todas as Cadeiras</option>
-            {CHAIRS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="row">
-          <span className="small muted">
-            <b>{dayAppointments.length}</b> atendimentos em{' '}
-            <b>{fmtLongDate(currentDate)}</b>
-          </span>
-        </div>
-      </div>
-
-      {/* Grade da Agenda */}
-      <div className="agenda" style={{ gridTemplateColumns: `70px repeat(${columns.length}, 1fr)` }}>
-        {/* Cabeçalho das Colunas */}
-        <div className="agenda-head" style={{ gridColumn: `1 / -1`, gridTemplateColumns: `70px repeat(${columns.length}, 1fr)` }}>
-          <div style={{ justifyContent: 'center', color: 'var(--text-3)', fontSize: 11, fontWeight: 700 }}>
-            HORA
-          </div>
-          {columns.map((col) => (
-            <div key={col.id} className="row">
-              {col.color && (
-                <span
-                  style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    background: col.color,
-                    flexShrink: 0,
-                  }}
-                />
-              )}
-              <div>
-                <b style={{ fontSize: 13 }}>{col.title}</b>
-                <span className="small faint display-block" style={{ fontSize: 11 }}>
-                  {col.sub}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Coluna de Horários à esquerda */}
-        <div className="agenda-times">
-          {slots.filter((_, idx) => idx % 2 === 0).map((m) => (
-            <div key={m}>{minToTime(m)}</div>
-          ))}
-        </div>
-
-        {/* Colunas de Atendimentos */}
-        {columns.map((col) => {
-          // Atendimentos que pertencem a esta coluna
-          const colAppts = dayAppointments.filter((a) =>
-            viewType === 'chairs' ? a.chair === col.id : a.professionalId === col.id
-          );
-
-          return (
-            <div key={col.id} className="agenda-col">
-              {/* Slots de 30 minutos clicáveis para agendar rápido */}
-              {slots.map((m) => (
-                <div
-                  key={m}
-                  className="agenda-slot"
-                  title={`Agendar às ${minToTime(m)} em ${col.title}`}
-                  onClick={() => {
-                    setFormStart(minToTime(m));
-                    if (viewType === 'chairs') setFormChair(col.id);
-                    else setFormProfId(col.id);
-                    setFormPatientId(state.patients[0]?.id || '');
-                    setCreateModal(true);
-                  }}
-                />
-              ))}
-
-              {/* Cards de Agendamentos sobrepostos por coordenadas absolutas */}
-              {colAppts.map((ap) => {
-                const pt = state.patients.find((p) => p.id === ap.patientId);
-                const prof = state.professionals.find((pr) => pr.id === ap.professionalId);
-                const startM = timeToMin(ap.start);
-                const baseM = 8 * 60; // 08:00
-                // cada 30 min = 28px de altura -> cada 1 min = 28 / 30 px = 0.933px
-                const top = ((startM - baseM) / 30) * 28;
-                const height = (ap.duration / 30) * 28 - 2;
-
-                const profColor = prof?.color || '#2ee6c5';
-
-                return (
-                  <div
-                    key={ap.id}
-                    className={`appt ${ap.status}`}
-                    style={{
-                      top: `${top}px`,
-                      height: `${height}px`,
-                      '--c': profColor,
-                    }}
-                    onClick={() => setSelectedAppt(ap)}
-                  >
-                    <div className="row between" style={{ marginBottom: 2 }}>
-                      <b>{pt?.name || 'Paciente'}</b>
-                      <span className="mono" style={{ fontSize: 10 }}>
-                        {ap.start}
-                      </span>
-                    </div>
-                    <span>
-                      {ap.procedure} {viewType === 'chairs' ? `· ${prof?.short}` : `· ${ap.chair}`}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Modal de Detalhes do Agendamento */}
-      {selectedAppt && (
-        <div className="modal-backdrop" onClick={() => setSelectedAppt(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3>Detalhes da Consulta</h3>
-              <button className="btn btn-ghost btn-xs" onClick={() => setSelectedAppt(null)}>
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="modal-body">
-              {(() => {
-                const pt = state.patients.find((p) => p.id === selectedAppt.patientId);
-                const prof = state.professionals.find((pr) => pr.id === selectedAppt.professionalId);
-                return (
-                  <>
-                    <div className="list-item" style={{ background: 'var(--surface-2)', padding: 12 }}>
-                      <div className="avatar" style={{ background: pt?.color || 'var(--brand)' }}>
-                        {pt?.name?.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="grow">
-                        <h4 style={{ fontSize: 15 }}>{pt?.name}</h4>
-                        <span className="small faint">
-                          CPF: {pt?.cpf} · Tel: {pt?.phone} · Convênio: {pt?.insurance}
-                        </span>
-                      </div>
-                      <button
-                        className="btn btn-sm btn-primary"
-                        onClick={() => {
-                          setSelectedAppt(null);
-                          navigate(`/pacientes/${pt.id}`);
-                        }}
-                      >
-                        Prontuário →
-                      </button>
-                    </div>
-
-                    <div className="grid g-2">
-                      <div className="field">
-                        <label>Procedimento Clínico:</label>
-                        <b>{selectedAppt.procedure}</b>
-                      </div>
-                      <div className="field">
-                        <label>Dentista Responsável:</label>
-                        <b>{prof?.name} ({prof?.cro})</b>
-                      </div>
-                      <div className="field">
-                        <label>Cadeira / Horário:</label>
-                        <b>{selectedAppt.chair} · {selectedAppt.start} ({selectedAppt.duration} min)</b>
-                      </div>
-                      <div className="field">
-                        <label>Status Atual:</label>
-                        <span className={`badge ${APPT_STATUS[selectedAppt.status]?.cls}`}>
-                          {APPT_STATUS[selectedAppt.status]?.label}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Mudança Rápida de Status */}
-                    <div className="field">
-                      <label>Atualizar Status do Atendimento:</label>
-                      <div className="row wrap" style={{ gap: 6 }}>
-                        {Object.entries(APPT_STATUS).map(([key, val]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            className={`btn btn-xs ${selectedAppt.status === key ? 'btn-primary' : ''}`}
-                            onClick={() => handleUpdateStatus(selectedAppt.id, key)}
-                          >
-                            {val.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Ações Rápidas: WhatsApp */}
-                    <div className="row">
-                      <button
-                        className="btn btn-sm grow"
-                        onClick={() => {
-                          toast(`Lembrete e confirmação enviados via WhatsApp para ${pt?.phone}!`);
-                        }}
-                      >
-                        <MessageCircle size={14} color="var(--brand)" />
-                        Confirmar via WhatsApp
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleDeleteAppointment(selectedAppt.id)}
-                      >
-                        Desmarcar Consulta
-                      </button>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
+          <div className="gcal-main">
+            {effectiveView === 'month' ? (
+              <MonthView
+                currentDate={currentDate}
+                appointments={filteredAppointments}
+                blocks={agendaBlocks}
+                showBlocks={layers.blocks}
+                professionals={professionals}
+                patients={patients}
+                onSelectDay={(iso) => {
+                  setCurrentDate(iso);
+                  setViewMode('day');
+                }}
+                onSelectAppt={(ap) => setSelectedApptId(ap.id)}
+                onCreateOnDay={(iso) => {
+                  if (!access.canCreate) return;
+                  setEditorInitial({
+                    date: iso,
+                    start: '09:00',
+                    professionalId: access.editableDentists[0],
+                  });
+                }}
+              />
+            ) : (
+              <TimeGrid
+                columns={gridColumns}
+                appointments={filteredAppointments}
+                blocks={agendaBlocks}
+                showBlocks={layers.blocks}
+                professionals={professionals}
+                chairs={chairs}
+                patients={patients}
+                settings={agendaSettings}
+                access={access}
+                onSlotClick={(slot) => setEditorInitial(slot)}
+                onSelectAppt={(ap) => setSelectedApptId(ap.id)}
+                onSelectBlock={(blk) => {
+                  if (access.canManageBlocks(blk.scope, blk.professionalId)) {
+                    setBlockInitial(blk);
+                  } else {
+                    toast(`${blk.reason} (${blk.allDay ? 'dia inteiro' : `${blk.start}–${blk.end}`})`);
+                  }
+                }}
+                onMoveOrResize={handleMoveOrResize}
+                onJumpToDay={(iso) => {
+                  setCurrentDate(iso);
+                  setViewMode('day');
+                }}
+              />
+            )}
           </div>
         </div>
       )}
 
-      {/* Modal de Criação de Agendamento */}
-      {createModal && (
-        <div className="modal-backdrop" onClick={() => setCreateModal(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <form onSubmit={handleCreateAppointment}>
-              <div className="modal-head">
-                <h3>Novo Agendamento Clínico</h3>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={() => setCreateModal(null)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
+      {/* Modal de Criar / Editar Agendamento */}
+      {editorInitial && (
+        <AppointmentEditor
+          initial={editorInitial}
+          patients={patients}
+          professionals={professionals}
+          chairs={chairs}
+          appointments={appointments}
+          blocks={agendaBlocks}
+          access={access}
+          actorName={actorName}
+          onCreateQuickPatient={(pt) => dispatch({ type: 'ADD_PATIENT', patient: pt })}
+          onSave={(appt) => {
+            dispatch({
+              type: 'AGENDA_SAVE_APPT',
+              appt,
+              audit: makeAudit(
+                `${editorInitial.id ? 'Atualizou' : appt.isOverbook ? 'Registrou ENCAIXE de' : 'Agendou'} consulta (${appt.date} ${appt.start} · ${appt.chair})${appt.isOverbook ? ` — Motivo: ${appt.overbookReason}` : ''}`
+              ),
+            });
+            setEditorInitial(null);
+            toast(appt.isOverbook ? 'Encaixe registrado e auditado!' : 'Agendamento salvo!');
+          }}
+          onClose={() => setEditorInitial(null)}
+        />
+      )}
 
-              <div className="modal-body">
-                <div className="field">
-                  <label>Paciente:</label>
-                  <select
-                    className="select"
-                    value={formPatientId}
-                    onChange={(e) => setFormPatientId(e.target.value)}
-                    required
-                  >
-                    <option value="">Selecione o paciente cadastrado...</option>
-                    {state.patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.cpf})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+      {/* Modal de Detalhes e Fluxo Clínico */}
+      {selectedAppt && (
+        <AppointmentDetails
+          appt={selectedAppt}
+          patient={patients.find((p) => p.id === selectedAppt.patientId)}
+          professional={professionals.find((p) => p.id === selectedAppt.professionalId)}
+          chairs={chairs}
+          access={access}
+          onSetStatus={(ap, status) => {
+            dispatch({
+              type: 'AGENDA_PATCH_APPT',
+              id: ap.id,
+              patch: { status },
+              audit: makeAudit(`Alterou status para "${status}" (${ap.date} ${ap.start})`),
+            });
+            toast('Status atualizado!');
+          }}
+          onEdit={(ap) => {
+            setSelectedApptId(null);
+            setEditorInitial(ap);
+          }}
+          onScheduleReturn={(preset) => {
+            setSelectedApptId(null);
+            setEditorInitial(preset);
+          }}
+          onOpenRecord={(ptId) => {
+            setSelectedApptId(null);
+            navigate(`/pacientes/${ptId}`);
+          }}
+          onWhatsApp={(pt) =>
+            toast(`Mensagem de confirmação enviada via WhatsApp para ${pt?.phone || 'paciente'}!`)
+          }
+          onDelete={(id) => {
+            dispatch({
+              type: 'AGENDA_DELETE_APPT',
+              id,
+              audit: makeAudit(`Excluiu agendamento ${id}`),
+            });
+            setSelectedApptId(null);
+            toast('Agendamento excluído.');
+          }}
+          onClose={() => setSelectedApptId(null)}
+        />
+      )}
 
-                <div className="grid g-2">
-                  <div className="field">
-                    <label>Dentista:</label>
-                    <select
-                      className="select"
-                      value={formProfId}
-                      onChange={(e) => setFormProfId(e.target.value)}
-                    >
-                      {state.professionals.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+      {/* Modal de Bloqueio / Folga / Feriado */}
+      {blockInitial && (
+        <BlockEditor
+          initial={blockInitial}
+          professionals={professionals}
+          chairs={chairs}
+          access={access}
+          defaultDate={currentDate}
+          onSave={(block) => {
+            dispatch({
+              type: 'AGENDA_SAVE_BLOCK',
+              block,
+              audit: makeAudit(`Salvou bloqueio "${block.reason}" em ${block.date}`),
+            });
+            setBlockInitial(null);
+            toast('Bloqueio salvo na agenda!');
+          }}
+          onDelete={(id) => {
+            dispatch({
+              type: 'AGENDA_DELETE_BLOCK',
+              id,
+              audit: makeAudit(`Removeu bloqueio ${id}`),
+            });
+            setBlockInitial(null);
+            toast('Bloqueio removido.');
+          }}
+          onClose={() => setBlockInitial(null)}
+        />
+      )}
 
-                  <div className="field">
-                    <label>Cadeira:</label>
-                    <select
-                      className="select"
-                      value={formChair}
-                      onChange={(e) => setFormChair(e.target.value)}
-                    >
-                      {CHAIRS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+      {/* Painel Operacional da Recepção */}
+      {opsOpen && (
+        <OpsPanel
+          requests={appointmentRequests}
+          waitlist={waitlist}
+          patients={patients}
+          professionals={professionals}
+          appointments={appointments}
+          onResolveRequest={(req, status, cancelAppt) => {
+            if (cancelAppt && req.appointmentId) {
+              dispatch({
+                type: 'AGENDA_PATCH_APPT',
+                id: req.appointmentId,
+                patch: { status: 'cancelado' },
+                audit: makeAudit(`Cancelou consulta a pedido do paciente`),
+              });
+            }
+            dispatch({
+              type: 'AGENDA_RESOLVE_REQUEST',
+              id: req.id,
+              status,
+              audit: makeAudit(`Marcou solicitação ${req.id} como ${status}`),
+            });
+            toast('Solicitação atualizada!');
+          }}
+          onRescheduleFromRequest={(req, ap) => {
+            dispatch({
+              type: 'AGENDA_RESOLVE_REQUEST',
+              id: req.id,
+              status: 'atendida',
+              audit: makeAudit(`Atendeu reagendamento solicitado pelo paciente`),
+            });
+            setOpsOpen(false);
+            setEditorInitial({
+              ...ap,
+              date: req.preferredDate || ap.date,
+            });
+          }}
+          onAddWaitlist={(entry) => {
+            dispatch({
+              type: 'AGENDA_ADD_WAITLIST',
+              entry,
+              audit: makeAudit(`Adicionou paciente à lista de espera`),
+            });
+            toast('Paciente incluído na fila de espera!');
+          }}
+          onRemoveWaitlist={(id) =>
+            dispatch({
+              type: 'AGENDA_REMOVE_WAITLIST',
+              id,
+              audit: makeAudit(`Removeu item ${id} da lista de espera`),
+            })
+          }
+          onScheduleFromWaitlist={(w) => {
+            dispatch({ type: 'AGENDA_REMOVE_WAITLIST', id: w.id });
+            setOpsOpen(false);
+            setEditorInitial({
+              patientId: w.patientId,
+              professionalId: w.professionalId,
+              date: currentDate,
+              start: '09:00',
+              procedure: w.procedure,
+              kind: 'encaixe',
+              notes: w.notes,
+            });
+          }}
+          onClose={() => setOpsOpen(false)}
+        />
+      )}
 
-                <div className="field">
-                  <label>Procedimento Odontológico:</label>
-                  <select
-                    className="select"
-                    value={formProc}
-                    onChange={(e) => setFormProc(e.target.value)}
-                  >
-                    {PROCEDURES.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name} ({p.duration} min — R$ {p.price.toFixed(2)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid g-2">
-                  <div className="field">
-                    <label>Horário Inicial:</label>
-                    <input
-                      type="time"
-                      className="input"
-                      value={formStart}
-                      onChange={(e) => setFormStart(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label>Duração (minutos):</label>
-                    <select
-                      className="select"
-                      value={formDuration}
-                      onChange={(e) => setFormDuration(Number(e.target.value))}
-                    >
-                      <option value={20}>20 minutos</option>
-                      <option value={30}>30 minutos</option>
-                      <option value={45}>45 minutos</option>
-                      <option value={60}>60 minutos (1 hora)</option>
-                      <option value={90}>90 minutos (1h 30m)</option>
-                      <option value={120}>120 minutos (2 horas)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="modal-foot">
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setCreateModal(null)}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" id="btn-save-appointment">
-                  Confirmar Agendamento
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* Configurações Administrativas da Agenda */}
+      {settingsOpen && access.canManageSettings && (
+        <AgendaSettings
+          chairs={chairs}
+          professionals={professionals}
+          settings={agendaSettings}
+          audit={agendaAudit}
+          onSaveChair={(chair) =>
+            dispatch({
+              type: 'AGENDA_SAVE_CHAIR',
+              chair,
+              audit: makeAudit(`Configurou cadeira "${chair.name}"`),
+            })
+          }
+          onDeleteChair={(id) =>
+            dispatch({
+              type: 'AGENDA_DELETE_CHAIR',
+              id,
+              audit: makeAudit(`Removeu cadeira ${id}`),
+            })
+          }
+          onUpdateProfessional={(id, patch) =>
+            dispatch({
+              type: 'AGENDA_UPDATE_PROFESSIONAL',
+              id,
+              patch,
+              audit: makeAudit(`Atualizou expediente do profissional ${id}`),
+            })
+          }
+          onUpdateSettings={(patch) =>
+            dispatch({
+              type: 'AGENDA_SET_SETTINGS',
+              patch,
+              audit: makeAudit(`Atualizou matriz de permissões/configurações da agenda`),
+            })
+          }
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
     </div>
   );

@@ -419,6 +419,24 @@
   .credit-state.warning { background: #fff0cd; color: #8e681d; }
   .credit-state.expired { background: #f5e5e2; color: #9a4f43; }
   .admin-expiry-note { font-size: 9px; line-height: 1.55; color: #657873; background: #edf5f2; border-radius: 11px; padding: 14px 16px; margin-top: 17px; }
+  .indica-loading-screen { min-height: calc(100vh - 110px); display: grid; place-items: center; padding: 40px; text-align: center; }
+  .indica-spinner { width: 34px; height: 34px; border: 3px solid #d9e8e0; border-top-color: var(--teal); border-radius: 50%; animation: indica-spin .8s linear infinite; margin: 0 auto 12px; }
+  .indica-spinner.small { width: 16px; height: 16px; border-width: 2px; margin: 0; }
+  .indica-inline-loading { display: flex; align-items: center; gap: 10px; padding: 12px 5% 0; font-size: 11px; color: var(--muted); }
+  .indica-auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0 12px; background: #eff3f0; padding: 4px; border-radius: 10px; }
+  .indica-auth-tabs button { border: 0; background: transparent; padding: 9px 12px; border-radius: 8px; font-size: 11px; font-weight: 700; color: var(--muted); }
+  .indica-auth-tabs button.picked { background: #fff; color: var(--ink); box-shadow: 0 2px 8px #dce3de; }
+  .indica-auth-msg { border-radius: 9px; padding: 11px 13px; font-size: 11px; line-height: 1.45; margin-bottom: 12px; }
+  .indica-auth-msg.error { background: #fdf0ee; color: #9a3f36; border: 1px solid #f0cbc6; }
+  .indica-auth-msg.info { background: #edf7f1; color: #2b6b47; border: 1px solid #cce6d7; }
+  .indica-alert.error { margin: 16px 5% 0; background: #fdf0ee; color: #9a3f36; border: 1px solid #f0cbc6; border-radius: 10px; padding: 12px 15px; display: flex; align-items: center; gap: 10px; font-size: 11px; }
+  .indica-alert.error span { width: 22px; height: 22px; border-radius: 50%; background: #f6d3ce; display: grid; place-items: center; font-weight: 900; flex-shrink: 0; }
+  .indica-alert.error button { margin-left: auto; border: 0; background: transparent; color: inherit; font-size: 18px; }
+  .indica-error-box { max-width: 440px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 32px; box-shadow: var(--shadow); }
+}
+
+@keyframes indica-spin {
+  to { transform: rotate(360deg); }
 }
 
 @keyframes indica-slide {

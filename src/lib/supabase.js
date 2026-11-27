@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 export const CLINIC_URL =
   import.meta.env.VITE_SUPABASE_URL || 'https://mjjojrwggtreomrxvfzu.supabase.co';
 export const CLINIC_KEY =
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   'sb_publishable_pxGErvf-kcN75AL9vwCmXA_WFOiKAmo';
 
@@ -14,6 +15,7 @@ export const clinicSupabase = createClient(CLINIC_URL, CLINIC_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
+    detectSessionInUrl: true,
   },
 });
 

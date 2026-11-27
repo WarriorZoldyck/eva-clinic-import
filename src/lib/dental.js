@@ -193,8 +193,9 @@ export const PLAN_STATUS = {
 export const APPT_STATUS = {
   agendado: { label: 'Agendado', cls: 'b-info' },
   confirmado: { label: 'Confirmado', cls: 'b-brand' },
+  recepcao: { label: 'Na recepção', cls: 'b-warn' },
   atendimento: { label: 'Em atendimento', cls: 'b-violet' },
-  concluido: { label: 'Concluído', cls: 'b-ok' },
+  concluido: { label: 'Finalizado', cls: 'b-ok' },
   faltou: { label: 'Faltou', cls: 'b-danger' },
   cancelado: { label: 'Cancelado', cls: '' },
 };
