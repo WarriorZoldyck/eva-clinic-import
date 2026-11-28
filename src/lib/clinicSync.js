@@ -1,6 +1,7 @@
 import { evaOsSupabase } from './supabase';
 import { createCleanState } from '../store/AppContext';
 import { PROCEDURES } from './dental';
+import { colorFor } from './utils';
 
 /**
  * clinicSync.js
@@ -81,24 +82,46 @@ export async function fetchCloudClinicData(userId, user) {
       });
     });
 
-    // Mapeia pacientes
-    const patients = (patientsRes.data || []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      gender: p.gender || '',
-      birth: p.birth_date || p.birth || '',
-      birthDate: p.birth_date || p.birth || '',
-      cpf: p.cpf || '',
-      phone: p.phone || '',
-      email: p.email || '',
-      insurance: p.insurance || 'Particular',
-      address: p.address || {},
-      allergies: p.allergies || [],
-      conditions: p.conditions || [],
-      notes: p.notes || '',
-      tags: p.tags || [],
-      createdAt: p.created_at,
-    }));
+    // Mapeia pacientes (garantindo que address nunca seja objeto {} no JSX e que color/anamnesis existam)
+    const patients = (patientsRes.data || []).map((p) => {
+      const addrStr =
+        typeof p.address === 'string'
+          ? p.address
+          : p.address && typeof p.address === 'object'
+          ? p.address.full || p.address.street || ''
+          : '';
+      const allergyStr = Array.isArray(p.allergies)
+        ? p.allergies.join(', ') || 'Nenhuma'
+        : p.allergies || 'Nenhuma';
+      const condStr = Array.isArray(p.conditions)
+        ? p.conditions.join(', ') || 'Nenhuma'
+        : p.conditions || 'Nenhuma';
+      return {
+        id: p.id,
+        name: p.name || 'Paciente',
+        gender: p.gender || 'F',
+        birth: p.birth_date || p.birth || '',
+        birthDate: p.birth_date || p.birth || '',
+        cpf: p.cpf || '',
+        phone: p.phone || '',
+        email: p.email || '',
+        insurance: p.insurance || 'Particular',
+        address: addrStr,
+        notes: p.notes || '',
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        color: colorFor(p.name || 'Paciente'),
+        createdAt: p.created_at,
+        anamnesis: {
+          allergies: allergyStr,
+          conditions: condStr,
+          medications: 'Nenhum',
+          smoker: false,
+          pregnant: false,
+          bleeding: false,
+          complaint: p.notes || '',
+        },
+      };
+    });
 
     // Mapeia agendamentos
     const appointments = (apptsRes.data || []).map((a) => {

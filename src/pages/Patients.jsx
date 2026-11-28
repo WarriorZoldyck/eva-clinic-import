@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { age, fmtDate, uid, todayISO, colorFor } from '../lib/utils';
 import { isPatientIncomplete } from '../lib/agenda/model';
+import { PatientFichaClinicaForm } from './PatientDetails';
 import {
   Search,
   Plus,
@@ -272,6 +273,38 @@ export default function Patients() {
           Mostrando <b>{filteredPatients.length}</b> pacientes
         </span>
       </div>
+
+      {/* Se a clínica ainda não tiver pacientes cadastrados, exibe o formulário completo direto na página! */}
+      {state.patients.length === 0 && !newModalOpen && (
+        <div className="mb">
+          <PatientFichaClinicaForm
+            isNew
+            initial={{}}
+            onSave={(data) => {
+              const newPt = {
+                id: uid('pt'),
+                ...data,
+                createdAt: todayISO(),
+                color: colorFor(data.name || 'Paciente'),
+                incompleteRegistration: !data.cpf || !data.birth,
+                anamnesis: {
+                  allergies: 'Nenhuma',
+                  conditions: 'Nenhuma',
+                  medications: 'Nenhum',
+                  smoker: false,
+                  pregnant: false,
+                  bleeding: false,
+                  complaint: data.notes || 'Avaliação inicial',
+                  updatedAt: todayISO(),
+                },
+              };
+              dispatch({ type: 'ADD_PATIENT', patient: newPt });
+              toast(`Paciente ${newPt.name} cadastrado com sucesso!`);
+              navigate(`/pacientes/${newPt.id}`);
+            }}
+          />
+        </div>
+      )}
 
       {/* Tabela de Pacientes */}
       <div className="card table-wrap" style={{ padding: 0 }}>

@@ -66,9 +66,9 @@ export default function Layout({ children }) {
   const searchResults = searchQuery.trim()
     ? state.patients.filter(
         (p) =>
-          p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.cpf.includes(searchQuery) ||
-          p.phone.includes(searchQuery)
+          (p.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (p.cpf || '').includes(searchQuery) ||
+          (p.phone || '').includes(searchQuery)
       )
     : [];
 

@@ -1,17 +1,13 @@
 import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
-import { age, fmtDate, BRL, todayISO, uid } from '../lib/utils';
+import { age, fmtDate, BRL, todayISO, uid, colorFor } from '../lib/utils';
 import { isPatientIncomplete } from '../lib/agenda/model';
-import { PROCEDURES, procById, PLAN_STATUS } from '../lib/dental';
+import { PLAN_STATUS } from '../lib/dental';
 import Odontogram from '../components/Odontogram';
 import DentalViewer3D from '../components/DentalViewer3D';
 import {
   User,
-  Phone,
-  Mail,
-  MapPin,
-  Calendar,
   Layers,
   Sparkles,
   FileSpreadsheet,
@@ -30,34 +26,97 @@ import {
   ShieldCheck,
   Send,
   Box,
+  Save,
+  UserPlus,
+  Edit3,
 } from 'lucide-react';
+
+function formatPhone(val) {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '').slice(0, 11);
+  if (!digits) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
+}
+
+function formatCpf(val) {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
+}
+
+function normalizeAddressString(addr) {
+  if (!addr) return '';
+  if (typeof addr === 'string') return addr;
+  if (typeof addr === 'object') return addr.full || addr.street || '';
+  return '';
+}
 
 export default function PatientDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { state, dispatch, toast } = useApp();
 
-  const patient = state.patients.find((p) => p.id === id) || state.patients[0];
-  const [activeTab, setActiveTab] = useState('odonto'); // 'odonto' | '3d' | 'plans' | 'anamnesis' | 'evolution' | 'docs' | 'financial'
+  const isCreatingNew = id === 'novo' || state.patients.length === 0;
+  const patient = isCreatingNew
+    ? null
+    : state.patients.find((p) => p.id === id) || state.patients[0];
+
+  const requestedTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(() => {
+    if (requestedTab) return requestedTab;
+    if (patient && isPatientIncomplete(patient)) return 'ficha';
+    return 'ficha';
+  });
+
   const [selectedTooth3D, setSelectedTooth3D] = useState(16);
-
-  // Estados locais para novos registros
   const [newEvoText, setNewEvoText] = useState('');
-  const [newEvoProf, setNewEvoProf] = useState('pr1');
-
-  // Anamnese editável
-  const [anamnesis, setAnamnesis] = useState(patient?.anamnesis || {});
-
-  // Modal de imagem de raio-x
+  const [newEvoProf, setNewEvoProf] = useState(state.professionals[0]?.id || 'pr1');
   const [viewingXray, setViewingXray] = useState(false);
 
-  if (!patient) {
+  // Se não há pacientes na clínica ou a rota é /pacientes/novo, exibe o formulário completo de Novo Paciente diretamente na página!
+  if (isCreatingNew || !patient) {
     return (
-      <div className="page">
-        <p className="empty">Paciente não encontrado.</p>
-        <button className="btn btn-primary" onClick={() => navigate('/pacientes')}>
-          Voltar para Pacientes
-        </button>
+      <div className="page" style={{ maxWidth: 1180, margin: '0 auto' }}>
+        <div className="row between wrap mb" style={{ marginBottom: 12 }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/pacientes')}>
+            <ChevronLeft size={16} /> Voltar para Lista de Pacientes
+          </button>
+        </div>
+
+        <PatientFichaClinicaForm
+          isNew
+          initial={{}}
+          onSave={(data) => {
+            const newPt = {
+              id: uid('pt'),
+              ...data,
+              createdAt: todayISO(),
+              color: colorFor(data.name || 'Paciente'),
+              incompleteRegistration: !data.cpf || !data.birth,
+              anamnesis: {
+                allergies: 'Nenhuma',
+                conditions: 'Nenhuma',
+                medications: 'Nenhum',
+                smoker: false,
+                pregnant: false,
+                bleeding: false,
+                complaint: data.notes || 'Avaliação odontológica inicial',
+                updatedAt: todayISO(),
+              },
+            };
+            dispatch({ type: 'ADD_PATIENT', patient: newPt });
+            toast(`Paciente ${newPt.name} cadastrado com sucesso!`);
+            navigate(`/pacientes/${newPt.id}`);
+          }}
+          onCancel={() => navigate('/pacientes')}
+        />
       </div>
     );
   }
@@ -67,21 +126,8 @@ export default function PatientDetails() {
   const patientDocs = state.documents.filter((d) => d.patientId === patient.id);
   const patientOdonto = state.odontogram[patient.id] || {};
   const patientTx = state.transactions.filter((t) => t.patientId === patient.id);
-
-  const handleSaveAnamnesis = (e) => {
-    e.preventDefault();
-    dispatch({
-      type: 'UPDATE_PATIENT',
-      id: patient.id,
-      patch: {
-        anamnesis: {
-          ...anamnesis,
-          updatedAt: todayISO(),
-        },
-      },
-    });
-    toast('Anamnese do paciente atualizada com sucesso!');
-  };
+  const incomplete = isPatientIncomplete(patient);
+  const patientAge = age(patient.birth);
 
   const handleAddEvolution = (e) => {
     e.preventDefault();
@@ -112,15 +158,32 @@ export default function PatientDetails() {
 
   return (
     <div className="page" style={{ maxWidth: 1680 }}>
-      {/* Botão Voltar */}
-      <div className="row mb" style={{ marginBottom: 12 }}>
+      {/* Barra Superior de Navegação + Botão de Cadastrar Novo Paciente */}
+      <div className="row between wrap mb" style={{ marginBottom: 12, gap: 10 }}>
         <button className="btn btn-ghost btn-sm" onClick={() => navigate('/pacientes')}>
           <ChevronLeft size={16} /> Voltar para Lista de Pacientes
         </button>
+
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setActiveTab('ficha')}
+          >
+            <Edit3 size={14} /> Editar Dados Cadastrais
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => navigate('/pacientes/novo')}
+          >
+            <UserPlus size={14} /> + Cadastrar Novo Paciente
+          </button>
+        </div>
       </div>
 
       {/* Alerta caso tenha vindo de Pré-cadastro Rápido pela Agenda */}
-      {isPatientIncomplete(patient) && (
+      {incomplete && (
         <div
           className="card row between wrap mb"
           style={{
@@ -133,20 +196,22 @@ export default function PatientDetails() {
           <div className="row" style={{ gap: 10 }}>
             <AlertTriangle size={18} color="#f59e0b" />
             <span className="small">
-              <b style={{ color: '#f59e0b' }}>Ficha Cadastral Pendente:</b> este paciente foi adicionado por pré-cadastro rápido na Agenda. Conclua CPF, data de nascimento e endereço na recepção.
+              <b style={{ color: '#f59e0b' }}>Ficha Cadastral Pendente:</b> este paciente foi adicionado por pré-cadastro rápido na Agenda. Preencha os campos na aba <b>Ficha Clínica</b> abaixo para concluir o cadastro.
             </span>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-xs"
-            onClick={() => navigate(`/pacientes?complete=${patient.id}`)}
-          >
-            Concluir Dados Cadastrais →
-          </button>
+          {activeTab !== 'ficha' && (
+            <button
+              type="button"
+              className="btn btn-primary btn-xs"
+              onClick={() => setActiveTab('ficha')}
+            >
+              Abrir Ficha Clínica Editável →
+            </button>
+          )}
         </div>
       )}
 
-      {/* Hero do Paciente — Layout Fiel à Referência Clínica (Image 2) */}
+      {/* Hero do Paciente */}
       <div className="patient-clinical-header-card mb">
         <div className="row" style={{ gap: 16 }}>
           <div
@@ -155,7 +220,7 @@ export default function PatientDetails() {
               width: 58,
               height: 58,
               borderRadius: '50%',
-              background: 'linear-gradient(135deg, #0d9488, #0284c7)',
+              background: patient.color || 'linear-gradient(135deg, #0d9488, #0284c7)',
               display: 'grid',
               placeItems: 'center',
               color: '#fff',
@@ -165,18 +230,21 @@ export default function PatientDetails() {
               flexShrink: 0,
             }}
           >
-            {patient.name.slice(0, 2).toUpperCase()}
+            {(patient.name || 'PA').slice(0, 2).toUpperCase()}
           </div>
 
           <div>
-            <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', margin: 0 }}>
-              {patient.name}
-            </h2>
-            <div className="small faint" style={{ marginTop: 2, color: '#64748b' }}>
-              {patient.birth ? `${age(patient.birth)} anos` : 'Idade pendente'},{' '}
-              {patient.gender === 'F' ? 'Feminino' : 'Masculino'} •{' '}
-              {patient.birth ? fmtDate(patient.birth) : 'Nascimento pendente'} • Prontuário: #
-              {patient.id.replace('pt', '100')}
+            <div className="row wrap" style={{ gap: 8 }}>
+              <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.02em', margin: 0 }}>
+                {patient.name}
+              </h2>
+              {incomplete && <span className="badge b-warn small">Cadastro pendente</span>}
+            </div>
+            <div className="small faint" style={{ marginTop: 2 }}>
+              {patientAge !== null ? `${patientAge} anos` : 'Idade pendente'},{' '}
+              {patient.gender === 'M' ? 'Masculino' : patient.gender === 'O' ? 'Outro' : 'Feminino'} •{' '}
+              {patient.birth ? fmtDate(patient.birth) : 'Nascimento pendente'} • CPF:{' '}
+              {patient.cpf || 'Não informado'}
             </div>
           </div>
         </div>
@@ -184,28 +252,32 @@ export default function PatientDetails() {
         {/* Coluna Contato */}
         <div className="header-info-col">
           <span className="info-col-label">Contato</span>
-          <div className="info-col-val">{patient.phone}</div>
-          <div className="info-col-sub">{patient.email}</div>
+          <div className="info-col-val">{patient.phone || '—'}</div>
+          <div className="info-col-sub">{patient.email || 'E-mail não informado'}</div>
+        </div>
+
+        {/* Coluna Convênio / Endereço */}
+        <div className="header-info-col">
+          <span className="info-col-label">Convênio / Cidade</span>
+          <div className="info-col-val">{patient.insurance || 'Particular'}</div>
+          <div className="info-col-sub">
+            {normalizeAddressString(patient.address) || 'Endereço não informado'}
+          </div>
         </div>
 
         {/* Coluna Último Atendimento */}
         <div className="header-info-col">
           <span className="info-col-label">Último atendimento</span>
-          <div className="info-col-val">{patientEvolutions[0]?.date ? fmtDate(patientEvolutions[0].date) : '12/05/2024'}</div>
-          <div className="info-col-sub">Avaliação + Profilaxia</div>
+          <div className="info-col-val">
+            {patientEvolutions[0]?.date ? fmtDate(patientEvolutions[0].date) : 'Sem registro'}
+          </div>
+          <div className="info-col-sub">
+            {patientPlans[0]?.title || 'Avaliação Inicial'}
+          </div>
         </div>
 
-        {/* Coluna Plano Atual */}
-        <div className="header-info-col">
-          <span className="info-col-label">Plano atual</span>
-          <div className="info-col-val">Plano de Tratamento</div>
-          <span className="badge b-ok small" style={{ fontSize: 11, padding: '2px 8px', marginTop: 2, display: 'inline-flex' }}>
-            Em andamento ▾
-          </span>
-        </div>
-
-        {/* Botão de Ação Primária */}
-        <div className="header-action-col">
+        {/* Botões de Ação Primária */}
+        <div className="header-action-col row" style={{ gap: 8 }}>
           <button
             className="btn btn-primary"
             style={{
@@ -220,18 +292,19 @@ export default function PatientDetails() {
             onClick={() => navigate('/agenda')}
             id="btn-new-appointment-hero"
           >
-            <Plus size={16} /> Novo Atendimento
+            <Plus size={16} /> Agendar Consulta
           </button>
         </div>
       </div>
 
-      {/* Barra de Abas Estilo Clínico da Imagem de Referência */}
+      {/* Barra de Abas do Prontuário */}
       <div className="clinical-nav-tabs mb">
         <button
           className={`clinical-tab-item ${activeTab === 'ficha' ? 'active' : ''}`}
           onClick={() => setActiveTab('ficha')}
+          id="tab-ficha-clinica"
         >
-          <User size={15} /> Ficha Clínica
+          <User size={15} /> Ficha Clínica (Dados Cadastrais)
         </button>
 
         <button
@@ -284,7 +357,34 @@ export default function PatientDetails() {
         >
           <Box size={15} /> Escaneamento 3D (iTero)
         </button>
+
+        <button
+          className={`clinical-tab-item ${activeTab === 'financial' ? 'active' : ''}`}
+          onClick={() => setActiveTab('financial')}
+        >
+          <DollarSign size={15} /> Financeiro
+        </button>
       </div>
+
+      {/* 0. ABA FICHA CLÍNICA (DADOS CADASTRAIS COMPLETOS E EDITÁVEIS) */}
+      {activeTab === 'ficha' && (
+        <PatientFichaClinicaForm
+          key={patient.id}
+          initial={patient}
+          onSave={(patch) => {
+            dispatch({
+              type: 'UPDATE_PATIENT',
+              id: patient.id,
+              patch: {
+                ...patch,
+                incompleteRegistration: false,
+                tags: (patch.tags || []).filter((t) => t !== 'Pré-cadastro'),
+              },
+            });
+            toast(`Dados cadastrais de ${patch.name} atualizados com sucesso!`);
+          }}
+        />
+      )}
 
       {/* 1. Odontograma 2D */}
       {activeTab === 'odonto' && (
@@ -372,7 +472,6 @@ export default function PatientDetails() {
                     </div>
                   </div>
 
-                  {/* Barra de Progresso do Tratamento */}
                   <div className="mb">
                     <div className="row between small mb" style={{ marginBottom: 6 }}>
                       <span className="muted">Progresso Clínico</span>
@@ -385,7 +484,6 @@ export default function PatientDetails() {
                     </div>
                   </div>
 
-                  {/* Tabela de Itens / Procedimentos */}
                   <div className="table-wrap mb">
                     <table className="table">
                       <thead>
@@ -448,7 +546,6 @@ export default function PatientDetails() {
                     </table>
                   </div>
 
-                  {/* Resumo Financeiro do Orçamento */}
                   <div
                     className="row between wrap"
                     style={{
@@ -478,105 +575,28 @@ export default function PatientDetails() {
 
       {/* 4. Anamnese Completa */}
       {activeTab === 'anamnesis' && (
-        <form onSubmit={handleSaveAnamnesis} className="card">
-          <div className="card-head">
-            <div>
-              <h3>
-                <HeartPulse size={18} color="var(--brand)" />
-                Ficha de Anamnese & Histórico Geral
-              </h3>
-              <span className="sub">
-                Última atualização: {fmtDate(patient.anamnesis?.updatedAt || todayISO())}
-              </span>
-            </div>
-            <button type="submit" className="btn btn-primary btn-sm" id="btn-save-anamnesis">
-              <ShieldCheck size={14} /> Salvar Anamnese
-            </button>
-          </div>
-
-          <div className="grid g-2 mb">
-            <div className="field">
-              <label>Alergias a Medicamentos / Alimentos / Látex:</label>
-              <input
-                type="text"
-                className="input"
-                value={anamnesis.allergies || ''}
-                onChange={(e) => setAnamnesis({ ...anamnesis, allergies: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label>Doenças Sistêmicas Crônicas:</label>
-              <input
-                type="text"
-                className="input"
-                value={anamnesis.conditions || ''}
-                onChange={(e) => setAnamnesis({ ...anamnesis, conditions: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label>Medicamentos em Uso Contínuo:</label>
-              <input
-                type="text"
-                className="input"
-                value={anamnesis.medications || ''}
-                onChange={(e) => setAnamnesis({ ...anamnesis, medications: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label>Queixa Principal / Desconforto Atual:</label>
-              <input
-                type="text"
-                className="input"
-                value={anamnesis.complaint || ''}
-                onChange={(e) => setAnamnesis({ ...anamnesis, complaint: e.target.value })}
-              />
-            </div>
-          </div>
-
-          <div className="grid g-3">
-            <div className="card" style={{ padding: 14 }}>
-              <label className="row between" style={{ cursor: 'pointer' }}>
-                <span>Fumante?</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(anamnesis.smoker)}
-                  onChange={(e) => setAnamnesis({ ...anamnesis, smoker: e.target.checked })}
-                />
-              </label>
-            </div>
-
-            <div className="card" style={{ padding: 14 }}>
-              <label className="row between" style={{ cursor: 'pointer' }}>
-                <span>Tendência a Hemorragia / Sangramento?</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(anamnesis.bleeding)}
-                  onChange={(e) => setAnamnesis({ ...anamnesis, bleeding: e.target.checked })}
-                />
-              </label>
-            </div>
-
-            <div className="card" style={{ padding: 14 }}>
-              <label className="row between" style={{ cursor: 'pointer' }}>
-                <span>Gestante / Lactante?</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(anamnesis.pregnant)}
-                  onChange={(e) => setAnamnesis({ ...anamnesis, pregnant: e.target.checked })}
-                />
-              </label>
-            </div>
-          </div>
-        </form>
+        <AnamnesisForm
+          key={patient.id}
+          patient={patient}
+          onSave={(nextAnamnesis) => {
+            dispatch({
+              type: 'UPDATE_PATIENT',
+              id: patient.id,
+              patch: {
+                anamnesis: {
+                  ...nextAnamnesis,
+                  updatedAt: todayISO(),
+                },
+              },
+            });
+            toast('Anamnese do paciente atualizada com sucesso!');
+          }}
+        />
       )}
 
       {/* 5. Evolução Clínica */}
       {activeTab === 'evolution' && (
         <div className="grid g-main">
-          {/* Timeline de Histórico */}
           <div className="card">
             <div className="card-head">
               <h3>
@@ -585,30 +605,33 @@ export default function PatientDetails() {
               </h3>
             </div>
 
-            <div className="timeline">
-              {patientEvolutions.map((evo) => {
-                const prof = state.professionals.find((pr) => pr.id === evo.professionalId);
-                return (
-                  <div key={evo.id} className="tl-item">
-                    <div className="row between mb" style={{ marginBottom: 4 }}>
-                      <b style={{ fontSize: 13 }}>{prof?.name || 'Profissional'}</b>
-                      <span className="mono small faint">{fmtDate(evo.date)}</span>
+            {patientEvolutions.length === 0 ? (
+              <p className="empty">Nenhuma evolução clínica registrada ainda para este paciente.</p>
+            ) : (
+              <div className="timeline">
+                {patientEvolutions.map((evo) => {
+                  const prof = state.professionals.find((pr) => pr.id === evo.professionalId);
+                  return (
+                    <div key={evo.id} className="tl-item">
+                      <div className="row between mb" style={{ marginBottom: 4 }}>
+                        <b style={{ fontSize: 13 }}>{prof?.name || 'Profissional'}</b>
+                        <span className="mono small faint">{fmtDate(evo.date)}</span>
+                      </div>
+                      <p style={{ fontSize: 13.5, color: 'var(--text)', whiteSpace: 'pre-wrap' }}>
+                        {evo.text}
+                      </p>
+                      {evo.auto && (
+                        <span className="badge b-brand small mt" style={{ marginTop: 6 }}>
+                          Registro Automático de Procedimento
+                        </span>
+                      )}
                     </div>
-                    <p style={{ fontSize: 13.5, color: 'var(--text)', whiteSpace: 'pre-wrap' }}>
-                      {evo.text}
-                    </p>
-                    {evo.auto && (
-                      <span className="badge b-brand small mt" style={{ marginTop: 6 }}>
-                        Registro Automático de Procedimento
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Form Nova Evolução */}
           <form onSubmit={handleAddEvolution} className="card">
             <div className="card-head">
               <h3>Nova Evolução Clínica</h3>
@@ -648,14 +671,16 @@ export default function PatientDetails() {
         </div>
       )}
 
-      {/* 6. Documentos & Exames (com Radiografia Panorâmica em alta definição) */}
-      {activeTab === 'docs' && (
+      {/* 6. Documentos & Imagens / Raio-X */}
+      {(activeTab === 'docs' || activeTab === 'imagens') && (
         <div className="card">
           <div className="card-head">
             <div>
               <h3>
                 <ImageIcon size={18} color="var(--brand)" />
-                Exames Radiológicos & Documentação Digital
+                {activeTab === 'imagens'
+                  ? 'Imagens Intraorais & Exames Radiológicos'
+                  : 'Documentação Digital, Receituários & Termos'}
               </h3>
               <span className="sub">
                 Radiografias panorâmicas, periapicais, atestados e termos de consentimento assinados
@@ -663,81 +688,100 @@ export default function PatientDetails() {
             </div>
             <button
               className="btn btn-sm btn-primary"
-              onClick={() => toast('Funcionalidade de upload: selecione arquivos DICOM, JPG ou PDF.')}
+              onClick={() => {
+                const newDoc = {
+                  id: uid('dc'),
+                  patientId: patient.id,
+                  name:
+                    activeTab === 'imagens'
+                      ? 'Radiografia Panorâmica Digital'
+                      : 'Termo de Consentimento Livre e Esclarecido',
+                  type: activeTab === 'imagens' ? 'Imagem' : 'PDF',
+                  date: todayISO(),
+                };
+                dispatch({ type: 'ADD_DOCUMENT', doc: newDoc });
+                toast('Documento/exame anexado ao prontuário do paciente!');
+              }}
             >
-              <Plus size={14} /> Anexar Exame
+              <Plus size={14} /> Anexar {activeTab === 'imagens' ? 'Imagem / Raio-X' : 'Documento'}
             </button>
           </div>
 
-          <div className="grid g-3">
-            {patientDocs.map((doc) => (
-              <div
-                key={doc.id}
-                className="card"
-                style={{
-                  background: 'var(--surface-solid)',
-                  padding: 14,
-                  cursor: doc.type === 'Imagem' ? 'pointer' : 'default',
-                  transition: 'transform 0.2s',
-                }}
-                onClick={() => doc.type === 'Imagem' && setViewingXray(true)}
-              >
-                {doc.type === 'Imagem' ? (
-                  <div
-                    style={{
-                      position: 'relative',
-                      height: 140,
-                      borderRadius: 'var(--radius-sm)',
-                      overflow: 'hidden',
-                      marginBottom: 10,
-                      border: '1px solid var(--border)',
-                    }}
-                  >
-                    <img
-                      src="/images/panoramica.jpg"
-                      alt={doc.name}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                    <span
+          {patientDocs.length === 0 ? (
+            <div className="empty">
+              <ImageIcon size={36} />
+              <p>Nenhum documento ou imagem anexado ainda. Clique no botão acima para adicionar.</p>
+            </div>
+          ) : (
+            <div className="grid g-3">
+              {patientDocs.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="card"
+                  style={{
+                    background: 'var(--surface-solid)',
+                    padding: 14,
+                    cursor: doc.type === 'Imagem' ? 'pointer' : 'default',
+                    transition: 'transform 0.2s',
+                  }}
+                  onClick={() => doc.type === 'Imagem' && setViewingXray(true)}
+                >
+                  {doc.type === 'Imagem' ? (
+                    <div
                       style={{
-                        position: 'absolute',
-                        inset: 0,
-                        background: 'rgba(0,0,0,0.3)',
+                        position: 'relative',
+                        height: 140,
+                        borderRadius: 'var(--radius-sm)',
+                        overflow: 'hidden',
+                        marginBottom: 10,
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <img
+                        src="/images/panoramica.jpg"
+                        alt={doc.name || doc.title}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          background: 'rgba(0,0,0,0.3)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          opacity: 0,
+                          transition: 'opacity 0.2s',
+                        }}
+                        className="hover-show"
+                      >
+                        <Eye size={24} color="#fff" />
+                      </span>
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        height: 140,
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--surface-2)',
                         display: 'grid',
                         placeItems: 'center',
-                        opacity: 0,
-                        transition: 'opacity 0.2s',
+                        marginBottom: 10,
                       }}
-                      className="hover-show"
                     >
-                      <Eye size={24} color="#fff" />
-                    </span>
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      height: 140,
-                      borderRadius: 'var(--radius-sm)',
-                      background: 'var(--surface-2)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      marginBottom: 10,
-                    }}
-                  >
-                    <FileCheck size={36} color="var(--brand)" />
-                  </div>
-                )}
+                      <FileCheck size={36} color="var(--brand)" />
+                    </div>
+                  )}
 
-                <b style={{ fontSize: 13, display: 'block' }}>{doc.name}</b>
-                <div className="row between mt" style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                  <span>{doc.type}</span>
-                  <span>{fmtDate(doc.date)}</span>
+                  <b style={{ fontSize: 13, display: 'block' }}>{doc.name || doc.title}</b>
+                  <div className="row between mt" style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                    <span>{doc.type}</span>
+                    <span>{fmtDate(doc.date)}</span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
-          {/* Modal para Visualização em Tela Cheia do Raio-X */}
           {viewingXray && (
             <div className="modal-backdrop" onClick={() => setViewingXray(false)}>
               <div
@@ -854,5 +898,509 @@ export default function PatientDetails() {
         </div>
       )}
     </div>
+  );
+}
+
+// ============================================================================
+// FORMULÁRIO COMPLETO E EDITÁVEL DE FICHA CLÍNICA (DADOS CADASTRAIS DO PACIENTE)
+// ============================================================================
+export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, onCancel }) {
+  const [name, setName] = useState(initial.name || '');
+  const [cpf, setCpf] = useState(initial.cpf || '');
+  const [rg, setRg] = useState(initial.rg || '');
+  const [birth, setBirth] = useState(initial.birth || initial.birthDate || '');
+  const [gender, setGender] = useState(initial.gender || 'F');
+  const [maritalStatus, setMaritalStatus] = useState(initial.maritalStatus || 'Solteiro(a)');
+  const [occupation, setOccupation] = useState(initial.occupation || '');
+
+  const [phone, setPhone] = useState(initial.phone || '');
+  const [secondaryPhone, setSecondaryPhone] = useState(initial.secondaryPhone || '');
+  const [email, setEmail] = useState(initial.email || '');
+  const [cep, setCep] = useState(initial.cep || '');
+  const [address, setAddress] = useState(normalizeAddressString(initial.address));
+  const [neighborhood, setNeighborhood] = useState(initial.neighborhood || '');
+  const [city, setCity] = useState(initial.city || 'São Paulo/SP');
+
+  const [insurance, setInsurance] = useState(initial.insurance || 'Particular');
+  const [insuranceNumber, setInsuranceNumber] = useState(initial.insuranceNumber || '');
+  const [guardianName, setGuardianName] = useState(initial.guardianName || '');
+  const [guardianPhone, setGuardianPhone] = useState(initial.guardianPhone || '');
+
+  const [quickOrigin, setQuickOrigin] = useState(initial.quickOrigin || 'WhatsApp');
+  const [tags, setTags] = useState(Array.isArray(initial.tags) ? initial.tags : []);
+  const [notes, setNotes] = useState(initial.notes || initial.quickNotes || '');
+
+  const toggleTag = (tag) => {
+    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onSave({
+      name: name.trim(),
+      cpf: cpf.trim(),
+      rg: rg.trim(),
+      birth,
+      birthDate: birth,
+      gender,
+      maritalStatus,
+      occupation: occupation.trim(),
+      phone: phone.trim(),
+      secondaryPhone: secondaryPhone.trim(),
+      email: email.trim(),
+      cep: cep.trim(),
+      address: address.trim(),
+      neighborhood: neighborhood.trim(),
+      city: city.trim(),
+      insurance,
+      insuranceNumber: insuranceNumber.trim(),
+      guardianName: guardianName.trim(),
+      guardianPhone: guardianPhone.trim(),
+      quickOrigin,
+      tags,
+      notes: notes.trim(),
+    });
+  };
+
+  const calculatedAge = age(birth);
+
+  return (
+    <form onSubmit={handleSubmit} className="card col" style={{ gap: 20 }}>
+      <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 14 }}>
+        <div>
+          <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <User size={18} color="var(--brand)" />
+            {isNew ? 'Cadastrar Novo Paciente — Ficha Cadastral' : `Ficha Clínica & Dados Cadastrais — ${initial.name}`}
+          </h3>
+          <span className="sub">
+            Todos os campos abaixo são editáveis pela recepção e pelos dentistas autorizados.
+          </span>
+        </div>
+
+        <div className="row" style={{ gap: 8 }}>
+          {onCancel && (
+            <button type="button" className="btn btn-sm" onClick={onCancel}>
+              Cancelar
+            </button>
+          )}
+          <button type="submit" className="btn btn-primary btn-sm" id="btn-save-ficha-clinica">
+            <Save size={15} /> {isNew ? 'Cadastrar Paciente' : 'Salvar Alterações Cadastrais'}
+          </button>
+        </div>
+      </div>
+
+      {/* 1. Identificação Pessoal */}
+      <div>
+        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
+          1. Identificação do Paciente
+        </h4>
+        <div className="grid g-3">
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Nome Completo *</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: Mariana Costa Oliveira"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label>
+              Data de Nascimento *{' '}
+              {calculatedAge !== null && (
+                <span style={{ color: 'var(--brand)', fontWeight: 700 }}>({calculatedAge} anos)</span>
+              )}
+            </label>
+            <input
+              type="date"
+              className="input"
+              value={birth}
+              onChange={(e) => setBirth(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label>CPF *</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="000.000.000-00"
+              value={cpf}
+              onChange={(e) => setCpf(formatCpf(e.target.value))}
+              maxLength={14}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label>RG / Documento</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="00.000.000-0"
+              value={rg}
+              onChange={(e) => setRg(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Gênero</label>
+            <select className="select" value={gender} onChange={(e) => setGender(e.target.value)}>
+              <option value="F">Feminino</option>
+              <option value="M">Masculino</option>
+              <option value="O">Outro</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Estado Civil</label>
+            <select
+              className="select"
+              value={maritalStatus}
+              onChange={(e) => setMaritalStatus(e.target.value)}
+            >
+              <option>Solteiro(a)</option>
+              <option>Casado(a)</option>
+              <option>União Estável</option>
+              <option>Divorciado(a)</option>
+              <option>Viúvo(a)</option>
+            </select>
+          </div>
+
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Profissão / Ocupação</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: Engenheira Civil, Estudante..."
+              value={occupation}
+              onChange={(e) => setOccupation(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Contatos & Endereço */}
+      <div>
+        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
+          2. Contatos & Endereço Residencial
+        </h4>
+        <div className="grid g-3">
+          <div className="field">
+            <label>WhatsApp / Celular Principal *</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="(11) 99999-9999"
+              value={phone}
+              onChange={(e) => setPhone(formatPhone(e.target.value))}
+              maxLength={15}
+              required
+            />
+          </div>
+
+          <div className="field">
+            <label>Telefone Secundário / Recado</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="(11) 3333-4444"
+              value={secondaryPhone}
+              onChange={(e) => setSecondaryPhone(formatPhone(e.target.value))}
+              maxLength={15}
+            />
+          </div>
+
+          <div className="field">
+            <label>E-mail</label>
+            <input
+              type="email"
+              className="input"
+              placeholder="paciente@email.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>CEP</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="00000-000"
+              value={cep}
+              onChange={(e) => setCep(e.target.value)}
+            />
+          </div>
+
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Logradouro (Rua, Avenida, Número e Complemento)</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: Av. Paulista, 1578 — Conj. 42"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Bairro</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: Bela Vista"
+              value={neighborhood}
+              onChange={(e) => setNeighborhood(e.target.value)}
+            />
+          </div>
+
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Cidade / UF</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: São Paulo/SP"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Convênio & Responsável Legal */}
+      <div>
+        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
+          3. Convênio Odontológico & Contato de Emergência / Responsável
+        </h4>
+        <div className="grid g-2">
+          <div className="field">
+            <label>Convênio / Plano Odontológico</label>
+            <select
+              className="select"
+              value={insurance}
+              onChange={(e) => setInsurance(e.target.value)}
+            >
+              <option value="Particular">Particular</option>
+              <option value="OdontoPrev">OdontoPrev</option>
+              <option value="Amil Dental">Amil Dental</option>
+              <option value="SulAmérica Odonto">SulAmérica Odonto</option>
+              <option value="Bradesco Dental">Bradesco Dental</option>
+              <option value="Unimed Odonto">Unimed Odonto</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Nº da Carteirinha / Matrícula do Convênio</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Opcional para atendimento particular"
+              value={insuranceNumber}
+              onChange={(e) => setInsuranceNumber(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Responsável Legal / Contato de Emergência</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Nome de familiar ou responsável (para menores)"
+              value={guardianName}
+              onChange={(e) => setGuardianName(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Telefone do Responsável / Emergência</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="(11) 99999-9999"
+              value={guardianPhone}
+              onChange={(e) => setGuardianPhone(formatPhone(e.target.value))}
+              maxLength={15}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Origem, Etiquetas & Observações da Recepção */}
+      <div>
+        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
+          4. Origem, Classificação & Observações da Recepção
+        </h4>
+        <div className="grid g-2">
+          <div className="field">
+            <label>Como conheceu a clínica (Origem)</label>
+            <select
+              className="select"
+              value={quickOrigin}
+              onChange={(e) => setQuickOrigin(e.target.value)}
+            >
+              <option>WhatsApp</option>
+              <option>Indicação de Paciente (Indica+)</option>
+              <option>Instagram / Facebook</option>
+              <option>Google / Site</option>
+              <option>Convênio</option>
+              <option>Recepção / Passante</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Etiquetas do Prontuário</label>
+            <div className="row wrap" style={{ gap: 6, paddingTop: 4 }}>
+              {['VIP', 'Ortodontia', 'Implantodontia', 'Estética', 'Reabilitação'].map((tg) => {
+                const active = tags.includes(tg);
+                return (
+                  <button
+                    key={tg}
+                    type="button"
+                    className={`btn btn-xs ${active ? 'btn-primary' : ''}`}
+                    onClick={() => toggleTag(tg)}
+                  >
+                    {tg}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="field" style={{ gridColumn: '1 / -1' }}>
+            <label>Observações Cadastrais / Preferências de Atendimento</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              placeholder="Ex.: Prefere horários no início da manhã, emitir nota fiscal para reembolso..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+        {onCancel && (
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancelar
+          </button>
+        )}
+        <button type="submit" className="btn btn-primary">
+          <Save size={15} /> {isNew ? 'Concluir Cadastro e Abrir Prontuário' : 'Salvar Alterações Cadastrais'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AnamnesisForm({ patient, onSave }) {
+  const [anamnesis, setAnamnesis] = useState(patient.anamnesis || {});
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(anamnesis);
+      }}
+      className="card"
+    >
+      <div className="card-head">
+        <div>
+          <h3>
+            <HeartPulse size={18} color="var(--brand)" />
+            Ficha de Anamnese & Histórico Geral
+          </h3>
+          <span className="sub">
+            Última atualização: {fmtDate(patient.anamnesis?.updatedAt || todayISO())}
+          </span>
+        </div>
+        <button type="submit" className="btn btn-primary btn-sm" id="btn-save-anamnesis">
+          <ShieldCheck size={14} /> Salvar Anamnese
+        </button>
+      </div>
+
+      <div className="grid g-2 mb">
+        <div className="field">
+          <label>Alergias a Medicamentos / Alimentos / Látex:</label>
+          <input
+            type="text"
+            className="input"
+            value={anamnesis.allergies || ''}
+            onChange={(e) => setAnamnesis({ ...anamnesis, allergies: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label>Doenças Sistêmicas Crônicas:</label>
+          <input
+            type="text"
+            className="input"
+            value={anamnesis.conditions || ''}
+            onChange={(e) => setAnamnesis({ ...anamnesis, conditions: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label>Medicamentos em Uso Contínuo:</label>
+          <input
+            type="text"
+            className="input"
+            value={anamnesis.medications || ''}
+            onChange={(e) => setAnamnesis({ ...anamnesis, medications: e.target.value })}
+          />
+        </div>
+
+        <div className="field">
+          <label>Queixa Principal / Desconforto Atual:</label>
+          <input
+            type="text"
+            className="input"
+            value={anamnesis.complaint || ''}
+            onChange={(e) => setAnamnesis({ ...anamnesis, complaint: e.target.value })}
+          />
+        </div>
+      </div>
+
+      <div className="grid g-3">
+        <div className="card" style={{ padding: 14 }}>
+          <label className="row between" style={{ cursor: 'pointer' }}>
+            <span>Fumante?</span>
+            <input
+              type="checkbox"
+              checked={Boolean(anamnesis.smoker)}
+              onChange={(e) => setAnamnesis({ ...anamnesis, smoker: e.target.checked })}
+            />
+          </label>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <label className="row between" style={{ cursor: 'pointer' }}>
+            <span>Tendência a Hemorragia / Sangramento?</span>
+            <input
+              type="checkbox"
+              checked={Boolean(anamnesis.bleeding)}
+              onChange={(e) => setAnamnesis({ ...anamnesis, bleeding: e.target.checked })}
+            />
+          </label>
+        </div>
+
+        <div className="card" style={{ padding: 14 }}>
+          <label className="row between" style={{ cursor: 'pointer' }}>
+            <span>Gestante / Lactante?</span>
+            <input
+              type="checkbox"
+              checked={Boolean(anamnesis.pregnant)}
+              onChange={(e) => setAnamnesis({ ...anamnesis, pregnant: e.target.checked })}
+            />
+          </label>
+        </div>
+      </div>
+    </form>
   );
 }

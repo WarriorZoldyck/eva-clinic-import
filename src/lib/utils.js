@@ -21,7 +21,9 @@ export const fmtLongDate = (iso) =>
   new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export const age = (iso) => {
+  if (!iso || typeof iso !== 'string') return null;
   const b = new Date(iso + 'T12:00:00');
+  if (Number.isNaN(b.getTime())) return null;
   const n = new Date();
   let a = n.getFullYear() - b.getFullYear();
   if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
