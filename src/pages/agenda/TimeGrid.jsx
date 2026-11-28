@@ -18,7 +18,7 @@ import {
   timeToMin,
   weekday,
 } from '../../lib/agenda/time';
-import { resolveChairId } from '../../lib/agenda/model';
+import { isPatientIncomplete, resolveChairId } from '../../lib/agenda/model';
 
 const PX_PER_MIN = 0.95; // ~57px por hora (compacto, legível estilo Google Calendar)
 
@@ -493,6 +493,11 @@ export default function TimeGrid({
                         {ap.kind === 'retorno' && (
                           <span className="gcal-status-pill" style={{ '--sc': '#38bdf8' }}>
                             Retorno
+                          </span>
+                        )}
+                        {isPatientIncomplete(pt) && (
+                          <span className="gcal-overbook-pill" title="Pré-cadastro rápido: concluir dados na recepção">
+                            Cadastro pendente
                           </span>
                         )}
                       </div>

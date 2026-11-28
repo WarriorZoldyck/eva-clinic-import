@@ -1,12 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { X, AlertTriangle, CheckCircle2, Sparkles, UserPlus } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle2, Sparkles, UserPlus, Info } from 'lucide-react';
 import { PROCEDURES } from '../../lib/dental';
 import { BRL, colorFor, todayISO, uid } from '../../lib/utils';
 import { APPT_KINDS } from '../../lib/agenda/constants';
 import { evaluateIssues, findFreeSlots, validateAppointment } from '../../lib/agenda/conflicts';
+import { isPatientIncomplete } from '../../lib/agenda/model';
 
 export default function AppointmentEditor({
-  initial, // agendamento existente ou rascunho { id?, patientId, professionalId, chairId, date, start, duration, procedure, kind, notes, isOverbook, overbookReason }
+  initial,
+  clinics = [],
   patients,
   professionals,
   chairs,
@@ -27,9 +29,11 @@ export default function AppointmentEditor({
   const activeChairs = chairs.filter((c) => c.active !== false);
 
   const [patientId, setPatientId] = useState(initial?.patientId || patients[0]?.id || '');
-  const [quickMode, setQuickMode] = useState(false);
+  const [quickMode, setQuickMode] = useState(patients.length === 0);
   const [quickName, setQuickName] = useState('');
   const [quickPhone, setQuickPhone] = useState('');
+  const [quickOrigin, setQuickOrigin] = useState('WhatsApp');
+  const [quickNotes, setQuickNotes] = useState('');
 
   const [professionalId, setProfessionalId] = useState(defaultProf?.id || '');
   const [chairId, setChairId] = useState(
@@ -43,6 +47,8 @@ export default function AppointmentEditor({
   const [notes, setNotes] = useState(initial?.notes || '');
   const [authorizeOverbook, setAuthorizeOverbook] = useState(Boolean(initial?.isOverbook));
   const [overbookReason, setOverbookReason] = useState(initial?.overbookReason || '');
+
+  const selectedPatient = patients.find((p) => p.id === patientId);
 
   const ctx = useMemo(
     () => ({ appointments, blocks, professionals, chairs, patients }),
@@ -77,6 +83,15 @@ export default function AppointmentEditor({
     });
   }, [verdict.clean, kind, date, professionalId, duration, chairId, ctx]);
 
+  const formatPhone = (val) => {
+    const digits = String(val || '').replace(/\D/g, '').slice(0, 11);
+    if (!digits) return '';
+    if (digits.length <= 2) return `(${digits}`;
+    if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+    if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
 
@@ -88,13 +103,24 @@ export default function AppointmentEditor({
         name: quickName.trim(),
         phone: quickPhone.trim() || '(11) 90000-0000',
         cpf: '',
+        birth: '',
         email: '',
-        gender: '',
+        gender: 'F',
         insurance: 'Particular',
+        address: '',
         createdAt: todayISO(),
         color: colorFor(quickName.trim()),
-        tags: [],
-        anamnesis: { allergies: 'Nenhuma', conditions: 'Nenhuma', medications: 'Nenhum' },
+        tags: ['Pré-cadastro'],
+        incompleteRegistration: true,
+        quickOrigin,
+        quickNotes: quickNotes.trim(),
+        anamnesis: {
+          allergies: 'Nenhuma',
+          conditions: 'Nenhuma',
+          medications: 'Nenhum',
+          complaint: quickNotes.trim() || procedure,
+          updatedAt: todayISO(),
+        },
       };
       onCreateQuickPatient(newPt);
       finalPatientId = newPt.id;
@@ -105,19 +131,22 @@ export default function AppointmentEditor({
 
     const chairObj = chairs.find((c) => c.id === chairId);
     const isOverbook = Boolean(verdict.needsOverride || kind === 'encaixe');
+    const combinedNotes =
+      quickMode && quickNotes.trim() && !notes.trim() ? quickNotes.trim() : notes;
 
     onSave({
       ...(initial?.id ? initial : { id: uid('ap'), status: 'agendado', source: access.role }),
       patientId: finalPatientId,
       professionalId,
       chairId,
+      clinicId: chairObj?.clinicId || clinics[0]?.id || 'cl_main',
       chair: chairObj?.name || 'Cadeira 1',
       date,
       start,
       duration: Number(duration),
       procedure,
       kind: verdict.needsOverride ? 'encaixe' : kind,
-      notes: access.canSeeClinicalNotes ? notes : initial?.notes || notes,
+      notes: access.canSeeClinicalNotes ? combinedNotes : initial?.notes || combinedNotes,
       isOverbook,
       overbookReason: isOverbook ? overbookReason.trim() || 'Encaixe operacional' : '',
       overbookBy: isOverbook ? actorName : null,
@@ -131,7 +160,11 @@ export default function AppointmentEditor({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal"
+        style={{ maxWidth: 610, maxHeight: '90vh', overflowY: 'auto' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <form onSubmit={handleSubmit}>
           <div className="modal-head">
             <h3>{isEditing ? 'Editar / Reagendar Consulta' : 'Novo Agendamento'}</h3>
@@ -160,56 +193,139 @@ export default function AppointmentEditor({
                 ))}
             </div>
 
-            {/* Paciente (seleção ou cadastro rápido pela recepção) */}
+            {/* Paciente (seleção ou pré-cadastro rápido de Lead/Paciente pela Agenda) */}
             <div className="field">
-              <div className="row between">
-                <label>Paciente</label>
+              <div className="row between wrap" style={{ gap: 6 }}>
+                <label>Paciente / Lead</label>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-xs"
+                  className={`btn btn-xs ${quickMode ? 'btn-ghost' : 'btn-primary'}`}
                   onClick={() => setQuickMode((m) => !m)}
                 >
                   <UserPlus size={12} />
-                  {quickMode ? 'Selecionar existente' : 'Cadastro rápido'}
+                  {quickMode
+                    ? 'Selecionar paciente já cadastrado'
+                    : '+ Pré-cadastro rápido (Novo Paciente / Lead)'}
                 </button>
               </div>
 
               {quickMode ? (
-                <div className="grid g-2">
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="Nome completo do paciente *"
-                    value={quickName}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    required
-                  />
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="WhatsApp / Telefone"
-                    value={quickPhone}
-                    onChange={(e) => setQuickPhone(e.target.value)}
-                  />
+                <div
+                  className="col"
+                  style={{
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 11,
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border-strong)',
+                  }}
+                >
+                  <div className="grid g-2" style={{ gap: 8 }}>
+                    <div className="field">
+                      <label>Nome completo do paciente/lead *</label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Ex.: Mariana Alves"
+                        value={quickName}
+                        onChange={(e) => setQuickName(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field">
+                      <label>WhatsApp / Telefone *</label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="(11) 99999-9999"
+                        value={quickPhone}
+                        onChange={(e) => setQuickPhone(formatPhone(e.target.value))}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid g-2" style={{ gap: 8 }}>
+                    <div className="field">
+                      <label>Origem do contato</label>
+                      <select
+                        className="select"
+                        value={quickOrigin}
+                        onChange={(e) => setQuickOrigin(e.target.value)}
+                      >
+                        <option>WhatsApp</option>
+                        <option>Indicação</option>
+                        <option>Instagram / Google</option>
+                        <option>Telefone</option>
+                        <option>Recepção / Presencial</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Informação adicional / queixa inicial</label>
+                      <input
+                        type="text"
+                        className="input"
+                        placeholder="Ex.: Convênio Bradesco, sensibilidade..."
+                        value={quickNotes}
+                        onChange={(e) => setQuickNotes(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Alerta explícito para quem agenda e para a recepção */}
+                  <div
+                    className="row"
+                    style={{
+                      gap: 10,
+                      alignItems: 'flex-start',
+                      padding: '10px 12px',
+                      borderRadius: 9,
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.4)',
+                      color: 'var(--text)',
+                      fontSize: 12,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <Info size={16} color="#f59e0b" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div>
+                      <b style={{ color: '#f59e0b' }}>
+                        Pré-cadastro rápido pela Agenda:
+                      </b>{' '}
+                      este registro reserva o horário imediatamente com os dados básicos.{' '}
+                      <b>Quando o paciente chegar na recepção</b>, um alerta ficará visível na consulta lembrando a
+                      recepcionista de concluir os dados cadastrais completos (CPF, nascimento, endereço e anamnese) em{' '}
+                      <b>Pacientes & Prontuários</b>.
+                    </div>
+                  </div>
                 </div>
               ) : (
-                <select
-                  className="select"
-                  value={patientId}
-                  onChange={(e) => setPatientId(e.target.value)}
-                  required
-                >
-                  <option value="">Selecione o paciente...</option>
-                  {patients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} {p.phone ? `· ${p.phone}` : ''}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <select
+                    className="select"
+                    value={patientId}
+                    onChange={(e) => setPatientId(e.target.value)}
+                    required
+                  >
+                    <option value="">Selecione o paciente...</option>
+                    {patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} {p.phone ? `· ${p.phone}` : ''}{' '}
+                        {isPatientIncomplete(p) ? '⚠ (Cadastro pendente)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedPatient && isPatientIncomplete(selectedPatient) && (
+                    <div className="small" style={{ color: '#f59e0b', marginTop: 4 }}>
+                      ⚠ Este paciente foi pré-cadastrado rapidamente. A recepção deverá concluir a ficha dele em{' '}
+                      <b>Pacientes & Prontuários</b> na chegada.
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
-            {/* Dentista + Cadeira */}
+            {/* Dentista + Clínica/Cadeira */}
             <div className="grid g-2">
               <div className="field">
                 <label>Agenda do Dentista</label>
@@ -234,17 +350,29 @@ export default function AppointmentEditor({
               </div>
 
               <div className="field">
-                <label>Cadeira / Consultório</label>
+                <label>Clínica & Cadeira</label>
                 <select
                   className="select"
                   value={chairId}
                   onChange={(e) => setChairId(e.target.value)}
                 >
-                  {activeChairs.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} {c.room ? `(${c.room})` : ''}
-                    </option>
-                  ))}
+                  {clinics.length > 1
+                    ? clinics.map((cl) => (
+                        <optgroup key={cl.id} label={cl.name}>
+                          {activeChairs
+                            .filter((c) => c.clinicId === cl.id)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} {c.room ? `(${c.room})` : ''}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ))
+                    : activeChairs.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} {c.room ? `(${c.room})` : ''}
+                        </option>
+                      ))}
                 </select>
               </div>
             </div>
@@ -313,19 +441,19 @@ export default function AppointmentEditor({
               </div>
             </div>
 
-            {/* Observação */}
+            {/* Observação da consulta */}
             <div className="field">
-              <label>Observações de recepção / atendimento</label>
+              <label>Observações da consulta / lembrete para a recepção</label>
               <input
                 type="text"
                 className="input"
-                placeholder="Ex.: Paciente pediu lembrete 2h antes, trazer radiografia..."
+                placeholder="Ex.: Confirmar 2h antes, trazer exame panorâmico..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
             </div>
 
-            {/* Validação em tempo real de Conflito Duplo (Dentista x Cadeira x Expediente x Bloqueios) */}
+            {/* Validação em tempo real de Conflito Duplo */}
             {verdict.clean ? (
               <div
                 className="row"

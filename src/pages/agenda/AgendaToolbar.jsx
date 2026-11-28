@@ -7,6 +7,7 @@ import {
   Settings,
   Inbox,
   Shield,
+  Building2,
   X,
 } from 'lucide-react';
 import { VIEW_MODES } from '../../lib/agenda/constants';
@@ -22,6 +23,9 @@ export default function AgendaToolbar({
   onToggleSidebar,
   search,
   onSearchChange,
+  clinics = [],
+  selectedClinicId = 'all',
+  onSelectClinic,
   actor,
   onActorChange,
   professionals,
@@ -68,7 +72,7 @@ export default function AgendaToolbar({
           <Search size={15} color="var(--text-3)" />
           <input
             type="text"
-            placeholder="Buscar paciente, telefone, dentista ou procedimento..."
+            placeholder="Buscar paciente, telefone, dentista..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -87,7 +91,25 @@ export default function AgendaToolbar({
       )}
 
       <div className="gcal-toolbar-right">
-        {/* Seletor de Perfil (RBAC interativo para simular/operar cada papel) */}
+        {/* Filtro rápido por Clínica/Unidade quando há mais de uma clínica */}
+        {!access.isPatient && clinics.length > 1 && (
+          <div className="gcal-role-bar" title="Filtrar por Clínica / Unidade">
+            <Building2 size={13} color="var(--brand)" />
+            <select
+              value={selectedClinicId}
+              onChange={(e) => onSelectClinic?.(e.target.value)}
+            >
+              <option value="all">Todas as Clínicas ({clinics.length})</option>
+              {clinics.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Seletor de Perfil (RBAC) */}
         <div className="gcal-role-bar" title="Perfil de acesso ativo (RBAC)">
           <Shield size={13} color="var(--brand)" />
           <span className="faint">Perfil:</span>
@@ -169,11 +191,13 @@ export default function AgendaToolbar({
         {access.canManageSettings && (
           <button
             type="button"
-            className="gcal-icon-btn"
-            onClick={onOpenSettings}
-            title="Configurações da Agenda, Cadeiras, Expedientes e Permissões"
+            className="btn btn-sm"
+            style={{ gap: 6, padding: '6px 11px', fontSize: 12 }}
+            onClick={() => onOpenSettings('clinics', false)}
+            title="Cadastrar Clínicas, Cadeiras, Dentistas, Recepção e Permissões"
           >
-            <Settings size={18} />
+            <Settings size={15} color="var(--brand)" />
+            <span>Estrutura & Equipe</span>
           </button>
         )}
       </div>

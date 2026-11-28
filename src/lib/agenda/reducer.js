@@ -1,7 +1,6 @@
-// Ações da agenda (todas auditáveis). Integrado ao reducer global em AppContext.
-// Na etapa com Supabase, cada case corresponde a uma RPC/insert/update equivalente.
+// Ações da agenda (todas auditáveis): Clínicas -> Cadeiras -> Dentistas -> Equipe/Recepção -> Agendamentos.
 import { uid } from '../utils';
-import { deepMerge, normalizeAppointment } from './model';
+import { chairColor, deepMerge, normalizeAppointment } from './model';
 
 const MAX_AUDIT = 600;
 
@@ -12,6 +11,65 @@ function withAudit(state, entry) {
 
 export function agendaReducer(state, a) {
   switch (a.type) {
+    case 'AGENDA_SAVE_CLINIC': {
+      const clinicsList = state.clinics || [];
+      const exists = clinicsList.some((c) => c.id === a.clinic.id);
+      const clinics = exists
+        ? clinicsList.map((c) => (c.id === a.clinic.id ? { ...c, ...a.clinic } : c))
+        : [...clinicsList, a.clinic];
+
+      // Quando cria uma nova clínica informando initialChairsCount (ex.: 2 cadeiras), já cria as cadeiras automaticamente!
+      let chairs = state.chairs || [];
+      const count = Number(a.initialChairsCount) || 0;
+      if (!exists && count > 0) {
+        const createdChairs = Array.from({ length: count }, (_, idx) => ({
+          id: uid('ch'),
+          clinicId: a.clinic.id,
+          name: count === 1 ? 'Cadeira 1' : `Cadeira ${idx + 1}`,
+          room: `Consultório ${idx + 1}`,
+          color: chairColor(chairs.length + idx),
+          active: true,
+        }));
+        chairs = [...chairs, ...createdChairs];
+      }
+
+      // Se a clínica principal teve o nome editado, sincroniza clinicName
+      const clinicName = a.clinic.id === clinics[0]?.id ? a.clinic.name : state.clinicName;
+
+      return {
+        ...state,
+        clinicName,
+        clinics,
+        chairs,
+        agendaAudit: withAudit(state, a.audit),
+      };
+    }
+
+    case 'AGENDA_DELETE_CLINIC': {
+      const remainingClinics = (state.clinics || []).filter((c) => c.id !== a.id);
+      if (remainingClinics.length === 0) return state;
+      const fallbackClinicId = remainingClinics[0].id;
+      const remainingChairs = (state.chairs || []).filter((c) => c.clinicId !== a.id);
+      return {
+        ...state,
+        clinics: remainingClinics,
+        chairs:
+          remainingChairs.length > 0
+            ? remainingChairs
+            : [
+                {
+                  id: uid('ch'),
+                  clinicId: fallbackClinicId,
+                  name: 'Cadeira 1',
+                  room: 'Consultório 1',
+                  color: chairColor(0),
+                  active: true,
+                },
+              ],
+        agendaAudit: withAudit(state, a.audit),
+      };
+    }
+
     case 'AGENDA_SAVE_APPT': {
       const appt = normalizeAppointment(a.appt, state.chairs || []);
       const exists = state.appointments.some((x) => x.id === appt.id);
@@ -28,7 +86,13 @@ export function agendaReducer(state, a) {
         appointments: state.appointments.map((x) => {
           if (x.id !== a.id) return x;
           const next = { ...x, ...a.patch };
-          if (a.patch.chairId) next.chair = (state.chairs || []).find((c) => c.id === a.patch.chairId)?.name || x.chair;
+          if (a.patch.chairId) {
+            const ch = (state.chairs || []).find((c) => c.id === a.patch.chairId);
+            if (ch) {
+              next.chair = ch.name;
+              next.clinicId = ch.clinicId || next.clinicId;
+            }
+          }
           if (a.patch.status && a.patch.status !== x.status) {
             next.statusHistory = [
               ...(x.statusHistory || []),
@@ -71,8 +135,9 @@ export function agendaReducer(state, a) {
       return {
         ...state,
         chairs,
-        // mantém o nome legado sincronizado nos agendamentos
-        appointments: state.appointments.map((x) => (x.chairId === a.chair.id ? { ...x, chair: a.chair.name } : x)),
+        appointments: state.appointments.map((x) =>
+          x.chairId === a.chair.id ? { ...x, chair: a.chair.name, clinicId: a.chair.clinicId || x.clinicId } : x
+        ),
         agendaAudit: withAudit(state, a.audit),
       };
     }
@@ -106,6 +171,25 @@ export function agendaReducer(state, a) {
       return {
         ...state,
         professionals: state.professionals.map((p) => (p.id === a.id ? { ...p, ...a.patch } : p)),
+        agendaAudit: withAudit(state, a.audit),
+      };
+
+    case 'AGENDA_SAVE_STAFF': {
+      const list = state.staffMembers || [];
+      const exists = list.some((m) => m.id === a.member.id);
+      return {
+        ...state,
+        staffMembers: exists
+          ? list.map((m) => (m.id === a.member.id ? { ...m, ...a.member } : m))
+          : [a.member, ...list],
+        agendaAudit: withAudit(state, a.audit),
+      };
+    }
+
+    case 'AGENDA_DELETE_STAFF':
+      return {
+        ...state,
+        staffMembers: (state.staffMembers || []).filter((m) => m.id !== a.id),
         agendaAudit: withAudit(state, a.audit),
       };
 

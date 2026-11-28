@@ -9,6 +9,8 @@ import {
   UserX,
   Trash2,
   History,
+  AlertTriangle,
+  ClipboardCheck,
 } from 'lucide-react';
 import { addDays, fmtDate } from '../../lib/utils';
 import {
@@ -19,18 +21,20 @@ import {
   STATUS_FLOW,
 } from '../../lib/agenda/constants';
 import { apptRange, minToTime } from '../../lib/agenda/time';
-import { resolveChairId } from '../../lib/agenda/model';
+import { isPatientIncomplete, resolveChairId } from '../../lib/agenda/model';
 
 export default function AppointmentDetails({
   appt,
   patient,
   professional,
+  clinics = [],
   chairs,
   access,
   onSetStatus,
   onEdit,
   onScheduleReturn,
   onOpenRecord,
+  onCompleteRegistration,
   onWhatsApp,
   onDelete,
   onClose,
@@ -39,15 +43,17 @@ export default function AppointmentDetails({
 
   const [, endMin] = apptRange(appt);
   const chairObj = chairs.find((c) => c.id === resolveChairId(appt, chairs));
+  const clinicObj = clinics.find((cl) => cl.id === (chairObj?.clinicId || appt.clinicId));
   const next = nextStatus(appt.status);
   const canAdvance = next && access.canSetStatus(appt, next);
   const flowIdx = STATUS_FLOW.indexOf(appt.status);
+  const incomplete = isPatientIncomplete(patient);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <div className="row" style={{ gap: 8 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             <h3>Detalhes do Atendimento</h3>
             <span
               className="gcal-status-pill"
@@ -71,15 +77,59 @@ export default function AppointmentDetails({
         </div>
 
         <div className="modal-body">
+          {/* ALERTA DE RECEPÇÃO: Paciente criado por Pré-cadastro Rápido pela Agenda */}
+          {incomplete && patient && (
+            <div
+              className="gcal-conflict-box"
+              style={{
+                borderColor: 'rgba(245, 158, 11, 0.55)',
+                background: 'rgba(245, 158, 11, 0.14)',
+              }}
+            >
+              <div className="row" style={{ gap: 8, fontWeight: 800, color: '#f59e0b' }}>
+                <AlertTriangle size={16} />
+                <span>
+                  {appt.status === 'recepcao'
+                    ? 'Paciente na recepção com cadastro incompleto!'
+                    : 'Pré-cadastro rápido pendente de conclusão'}
+                </span>
+              </div>
+              <div className="small" style={{ lineHeight: 1.5 }}>
+                Este paciente foi pré-cadastrado rapidamente pela Agenda
+                {patient.quickOrigin ? ` (Origem: ${patient.quickOrigin})` : ''}.{' '}
+                <b>Quando o paciente chegar na recepção</b>, a recepcionista deve concluir os dados cadastrais dele
+                (CPF, data de nascimento, endereço, convênio e anamnese) em <b>Pacientes & Prontuários</b>.
+              </div>
+              {patient.quickNotes && (
+                <div className="small faint">Observação inicial: “{patient.quickNotes}”</div>
+              )}
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xs"
+                  onClick={() => onCompleteRegistration?.(patient.id)}
+                >
+                  <ClipboardCheck size={13} /> Concluir Cadastro em Pacientes & Prontuários →
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Card do paciente */}
           <div className="list-item" style={{ background: 'var(--surface-2)', padding: 12 }}>
             <div className="avatar" style={{ background: patient?.color || 'var(--brand)' }}>
               {(patient?.name || 'PA').slice(0, 2).toUpperCase()}
             </div>
             <div className="grow">
-              <h4 style={{ fontSize: 15 }}>{patient?.name || 'Paciente'}</h4>
+              <div className="row wrap" style={{ gap: 6 }}>
+                <h4 style={{ fontSize: 15 }}>{patient?.name || 'Paciente'}</h4>
+                {incomplete && (
+                  <span className="badge b-warn small">Ficha incompleta</span>
+                )}
+              </div>
               <span className="small faint">
                 Tel: {patient?.phone || '—'} · Convênio: {patient?.insurance || 'Particular'}
+                {patient?.cpf ? ` · CPF: ${patient.cpf}` : ' · CPF não informado'}
               </span>
             </div>
             {access.canOpenRecord && patient && (
@@ -89,7 +139,7 @@ export default function AppointmentDetails({
             )}
           </div>
 
-          {/* Resumo cruzado: Dentista x Cadeira x Horário x Procedimento */}
+          {/* Resumo cruzado: Dentista x Clínica/Cadeira x Horário x Procedimento */}
           <div className="grid g-2">
             <div className="field">
               <label>Dentista Responsável</label>
@@ -106,9 +156,10 @@ export default function AppointmentDetails({
               </div>
             </div>
             <div className="field">
-              <label>Cadeira / Consultório</label>
+              <label>Clínica & Cadeira</label>
               <b>
-                {chairObj?.name || appt.chair} {chairObj?.room ? `· ${chairObj.room}` : ''}
+                {clinicObj ? `${clinicObj.name} · ` : ''}
+                {chairObj?.name || appt.chair} {chairObj?.room ? `(${chairObj.room})` : ''}
               </b>
             </div>
             <div className="field">

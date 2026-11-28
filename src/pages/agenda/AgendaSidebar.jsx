@@ -12,6 +12,8 @@ import {
   Ban,
   Clock,
   Lock,
+  UserPlus,
+  Building2,
 } from 'lucide-react';
 import { todayISO } from '../../lib/utils';
 import { WEEKDAYS_LETTER } from '../../lib/agenda/constants';
@@ -21,6 +23,7 @@ export default function AgendaSidebar({
   collapsed,
   currentDate,
   onSelectDate,
+  clinics = [],
   professionals,
   chairs,
   visibleDentists,
@@ -36,6 +39,7 @@ export default function AgendaSidebar({
   onCreateAppt,
   onCreateBlock,
   onOpenOps,
+  onOpenSettings,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [miniMonth, setMiniMonth] = useState(currentDate);
@@ -207,7 +211,23 @@ export default function AgendaSidebar({
       <div>
         <div className="gcal-sec-head" onClick={() => setDentistsOpen((o) => !o)}>
           <span>Agendas dos Dentistas</span>
-          {dentistsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          <div className="row" style={{ gap: 4 }}>
+            {access.canManageSettings && (
+              <button
+                type="button"
+                className="gcal-icon-btn"
+                style={{ width: 22, height: 22 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenSettings?.('hours', true);
+                }}
+                title="Cadastrar novo dentista"
+              >
+                <Plus size={14} />
+              </button>
+            )}
+            {dentistsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </div>
         </div>
 
         {dentistsOpen && (
@@ -269,49 +289,91 @@ export default function AgendaSidebar({
         )}
       </div>
 
-      {/* Agenda da Clínica / Cadeiras */}
+      {/* Clínicas & Cadeiras (Hierarquia Clínica -> Cadeiras) */}
       {access.canViewClinic && (
         <div>
           <div className="gcal-sec-head" onClick={() => setClinicOpen((o) => !o)}>
-            <span>Agenda da Clínica & Cadeiras</span>
-            {clinicOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            <span>Clínicas & Cadeiras</span>
+            <div className="row" style={{ gap: 4 }}>
+              {access.canManageSettings && (
+                <button
+                  type="button"
+                  className="gcal-icon-btn"
+                  style={{ width: 22, height: 22 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenSettings?.('clinics', true);
+                  }}
+                  title="Cadastrar clínica ou adicionar cadeiras"
+                >
+                  <Plus size={14} />
+                </button>
+              )}
+              {clinicOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </div>
           </div>
 
           {clinicOpen && (
             <div className="gcal-cal-list">
-              {chairs
-                .filter((c) => c.active !== false)
-                .map((ch) => {
-                  const checked = visibleChairs.includes(ch.id);
-                  return (
+              {clinics.map((cl) => {
+                const clChairs = chairs.filter(
+                  (c) => c.active !== false && c.clinicId === cl.id
+                );
+                return (
+                  <div key={cl.id} style={{ marginBottom: 6 }}>
                     <div
-                      key={ch.id}
-                      className="gcal-cal-item"
-                      onClick={() => onToggleChair(ch.id)}
+                      className="row between"
+                      style={{
+                        padding: '4px 6px 2px',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: 'var(--text-2)',
+                      }}
                     >
-                      <span
-                        className={`gcal-check ${checked ? 'on' : ''}`}
-                        style={{ '--c': ch.color || '#0ea5e9' }}
-                      >
-                        {checked && <Check size={11} strokeWidth={3} />}
+                      <span className="row" style={{ gap: 5 }}>
+                        <Building2 size={12} color={cl.color || 'var(--brand)'} />
+                        {cl.name}
                       </span>
-                      <div className="gcal-cal-meta">
-                        <b>{ch.name}</b>
-                        <small>{ch.room || 'Consultório clínico'}</small>
-                      </div>
-                      <button
-                        type="button"
-                        className="gcal-only-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOnlyChair(ch.id);
-                        }}
-                      >
-                        Só
-                      </button>
+                      <span className="faint" style={{ fontSize: 10 }}>
+                        {clChairs.length} {clChairs.length === 1 ? 'cadeira' : 'cadeiras'}
+                      </span>
                     </div>
-                  );
-                })}
+
+                    {clChairs.map((ch) => {
+                      const checked = visibleChairs.includes(ch.id);
+                      return (
+                        <div
+                          key={ch.id}
+                          className="gcal-cal-item"
+                          style={{ paddingLeft: 14 }}
+                          onClick={() => onToggleChair(ch.id)}
+                        >
+                          <span
+                            className={`gcal-check ${checked ? 'on' : ''}`}
+                            style={{ '--c': ch.color || '#0ea5e9' }}
+                          >
+                            {checked && <Check size={11} strokeWidth={3} />}
+                          </span>
+                          <div className="gcal-cal-meta">
+                            <b>{ch.name}</b>
+                            <small>{ch.room || 'Consultório'}</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="gcal-only-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOnlyChair(ch.id);
+                            }}
+                          >
+                            Só
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
 
               {/* Camadas extras */}
               <div
@@ -347,6 +409,21 @@ export default function AgendaSidebar({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Atalho direto para cadastrar/convidar Recepção e Equipe */}
+      {access.canManageSettings && (
+        <div style={{ marginTop: 'auto', paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ width: '100%', justifyContent: 'center', gap: 6, fontSize: 12 }}
+            onClick={() => onOpenSettings?.('staff', false)}
+          >
+            <UserPlus size={14} color="var(--brand)" />
+            Convidar Recepção / Equipe
+          </button>
         </div>
       )}
     </aside>

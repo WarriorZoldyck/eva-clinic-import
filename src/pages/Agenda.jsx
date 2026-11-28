@@ -12,7 +12,11 @@ import {
   weekDays,
   weekLabel,
 } from '../lib/agenda/time';
-import { ensureAgendaState, resolveChairId } from '../lib/agenda/model';
+import {
+  ensureAgendaState,
+  isPatientIncomplete,
+  resolveChairId,
+} from '../lib/agenda/model';
 import { AGENDA_ROLES, buildAccess } from '../lib/agenda/permissions';
 import { evaluateIssues, validateAppointment } from '../lib/agenda/conflicts';
 
@@ -35,8 +39,10 @@ export default function Agenda() {
 
   const state = useMemo(() => ensureAgendaState(rawState), [rawState]);
   const {
+    clinics,
     professionals,
     chairs,
+    staffMembers,
     appointments,
     patients,
     agendaBlocks,
@@ -51,8 +57,9 @@ export default function Agenda() {
   const [viewMode, setViewMode] = useState('day'); // 'day' | 'week' | 'month' | 'chairs'
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [search, setSearch] = useState('');
+  const [selectedClinicId, setSelectedClinicId] = useState('all');
 
-  // Papel ativo (inicia como Clínica/Admin para o gestor logado, podendo simular/operar qualquer papel)
+  // Papel ativo (RBAC)
   const [actor, setActor] = useState(() => ({
     role: 'admin',
     professionalId: professionals[0]?.id || '',
@@ -85,10 +92,31 @@ export default function Agenda() {
     return currentUser?.name || 'Admin Clínica';
   }, [effectiveActor, professionals, patients, currentUser?.name]);
 
-  // Checkboxes de visibilidade (dentistas, cadeiras e camadas)
+  // Checkboxes de visibilidade
   const [hiddenDentists, setHiddenDentists] = useState([]);
   const [hiddenChairs, setHiddenChairs] = useState([]);
   const [layers, setLayers] = useState({ blocks: true, cancelled: false });
+
+  const activeClinicFilter =
+    selectedClinicId !== 'all' && clinics.some((c) => c.id === selectedClinicId)
+      ? selectedClinicId
+      : 'all';
+
+  const scopedClinics = useMemo(
+    () =>
+      activeClinicFilter === 'all'
+        ? clinics
+        : clinics.filter((c) => c.id === activeClinicFilter),
+    [clinics, activeClinicFilter]
+  );
+
+  const scopedChairs = useMemo(
+    () =>
+      chairs.filter(
+        (c) => activeClinicFilter === 'all' || c.clinicId === activeClinicFilter
+      ),
+    [chairs, activeClinicFilter]
+  );
 
   const visibleDentists = useMemo(
     () => access.viewableDentists.filter((id) => !hiddenDentists.includes(id)),
@@ -97,10 +125,10 @@ export default function Agenda() {
 
   const visibleChairs = useMemo(
     () =>
-      chairs
+      scopedChairs
         .filter((c) => c.active !== false && !hiddenChairs.includes(c.id))
         .map((c) => c.id),
-    [chairs, hiddenChairs]
+    [scopedChairs, hiddenChairs]
   );
 
   // Modais ativos
@@ -108,17 +136,15 @@ export default function Agenda() {
   const [selectedApptId, setSelectedApptId] = useState(null);
   const [blockInitial, setBlockInitial] = useState(null);
   const [opsOpen, setOpsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsModal, setSettingsModal] = useState(null); // { tab, openNewForm }
 
   const selectedAppt = useMemo(
     () => appointments.find((a) => a.id === selectedApptId) || null,
     [appointments, selectedApptId]
   );
 
-  // Caso o perfil não tenha permissão de ver cadeiras e esteja em 'chairs', cai para 'day'
   const effectiveView = viewMode === 'chairs' && !access.canViewClinic ? 'day' : viewMode;
 
-  // Filtragem de agendamentos respeitando RBAC + checkboxes + busca rápida
   const filteredAppointments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return appointments.filter((a) => {
@@ -126,6 +152,10 @@ export default function Agenda() {
       if (!visibleDentists.includes(a.professionalId)) return false;
       const cid = resolveChairId(a, chairs);
       if (access.canViewClinic && cid && !visibleChairs.includes(cid)) return false;
+      if (activeClinicFilter !== 'all') {
+        const ch = chairs.find((c) => c.id === cid);
+        if (ch && ch.clinicId !== activeClinicFilter) return false;
+      }
       if (!layers.cancelled && INACTIVE_STATUSES.has(a.status)) return false;
 
       if (q) {
@@ -142,6 +172,7 @@ export default function Agenda() {
     visibleDentists,
     visibleChairs,
     chairs,
+    activeClinicFilter,
     layers.cancelled,
     search,
     patients,
@@ -153,7 +184,6 @@ export default function Agenda() {
     [filteredAppointments]
   );
 
-  // Colunas para a grade horária conforme o modo ativo
   const gridColumns = useMemo(() => {
     if (effectiveView === 'week') {
       return weekDays(currentDate).map((iso) => ({
@@ -163,34 +193,45 @@ export default function Agenda() {
       }));
     }
     if (effectiveView === 'chairs') {
-      return chairs
+      return scopedChairs
         .filter((c) => c.active !== false && visibleChairs.includes(c.id))
-        .map((c) => ({
-          key: `ch_${c.id}`,
-          date: currentDate,
-          kind: 'chair',
-          chair: c,
-          title: c.name,
-          sub: c.room || 'Consultório',
-          color: c.color || '#0ea5e9',
-        }));
+        .map((c) => {
+          const cl = clinics.find((x) => x.id === c.clinicId);
+          return {
+            key: `ch_${c.id}`,
+            date: currentDate,
+            kind: 'chair',
+            chair: c,
+            title: c.name,
+            sub:
+              clinics.length > 1 && cl
+                ? `${cl.name} · ${c.room || 'Consultório'}`
+                : c.room || 'Consultório',
+            color: c.color || '#0ea5e9',
+          };
+        });
     }
-    // 'day': comparativo lado a lado por dentista selecionado
     return professionals
       .filter((p) => p.active !== false && visibleDentists.includes(p.id))
       .map((p) => {
         const defChair = chairs.find((c) => c.id === p.defaultChairId);
+        const defClinic = clinics.find((cl) => cl.id === defChair?.clinicId);
+        const chairLabel = defChair
+          ? clinics.length > 1 && defClinic
+            ? `${defClinic.name} · ${defChair.name}`
+            : defChair.name
+          : '';
         return {
           key: `pr_${p.id}`,
           date: currentDate,
           kind: 'dentist',
           prof: p,
           title: p.short || p.name,
-          sub: defChair ? `${p.specialty.split('·')[0].trim()} · ${defChair.name}` : p.specialty,
+          sub: chairLabel ? `${p.specialty.split('·')[0].trim()} · ${chairLabel}` : p.specialty,
           color: p.color,
         };
       });
-  }, [effectiveView, currentDate, chairs, visibleChairs, professionals, visibleDentists]);
+  }, [effectiveView, currentDate, scopedChairs, visibleChairs, clinics, professionals, visibleDentists, chairs]);
 
   const title = useMemo(() => {
     if (effectiveView === 'day' || effectiveView === 'chairs') return dayLabel(currentDate);
@@ -214,7 +255,6 @@ export default function Agenda() {
     summary,
   });
 
-  // Movimentação / redimensionamento via Drag-and-Drop com validação imediata de conflitos
   const handleMoveOrResize = (appt, rawPatch) => {
     const patch = { ...rawPatch };
     const targetProfId = patch.professionalId || appt.professionalId;
@@ -223,7 +263,6 @@ export default function Agenda() {
       return;
     }
 
-    // Se moveu para outro dentista e usava a cadeira padrão do anterior, adota a cadeira padrão do novo dentista
     if (patch.professionalId && patch.professionalId !== appt.professionalId && !patch.chairId) {
       const prevProf = professionals.find((p) => p.id === appt.professionalId);
       const nextProf = professionals.find((p) => p.id === patch.professionalId);
@@ -287,6 +326,12 @@ export default function Agenda() {
         onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
         search={search}
         onSearchChange={setSearch}
+        clinics={clinics}
+        selectedClinicId={activeClinicFilter}
+        onSelectClinic={(id) => {
+          setSelectedClinicId(id);
+          setHiddenChairs([]);
+        }}
         actor={effectiveActor}
         onActorChange={(nextActor) => {
           setActor(nextActor);
@@ -297,7 +342,9 @@ export default function Agenda() {
         access={access}
         pendingCount={pendingOpsCount}
         onOpenOps={() => setOpsOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={(tab = 'clinics', openNewForm = false) =>
+          setSettingsModal({ tab, openNewForm })
+        }
       />
 
       {access.isPatient ? (
@@ -341,8 +388,9 @@ export default function Agenda() {
             collapsed={sidebarCollapsed}
             currentDate={currentDate}
             onSelectDate={(iso) => setCurrentDate(iso)}
+            clinics={scopedClinics}
             professionals={professionals}
-            chairs={chairs}
+            chairs={scopedChairs}
             visibleDentists={visibleDentists}
             onToggleDentist={(id) =>
               setHiddenDentists((prev) =>
@@ -359,7 +407,7 @@ export default function Agenda() {
               )
             }
             onOnlyChair={(id) => {
-              setHiddenChairs(chairs.map((c) => c.id).filter((x) => x !== id));
+              setHiddenChairs(scopedChairs.map((c) => c.id).filter((x) => x !== id));
               if (access.canViewClinic) setViewMode('chairs');
             }}
             layers={layers}
@@ -376,6 +424,9 @@ export default function Agenda() {
             }
             onCreateBlock={() => setBlockInitial({ date: currentDate })}
             onOpenOps={() => setOpsOpen(true)}
+            onOpenSettings={(tab = 'clinics', openNewForm = false) =>
+              setSettingsModal({ tab, openNewForm })
+            }
           />
 
           <div className="gcal-main">
@@ -429,6 +480,7 @@ export default function Agenda() {
                 onResetFilters={() => {
                   setHiddenDentists([]);
                   setHiddenChairs([]);
+                  setSelectedClinicId('all');
                 }}
               />
             )}
@@ -440,6 +492,7 @@ export default function Agenda() {
       {editorInitial && (
         <AppointmentEditor
           initial={editorInitial}
+          clinics={clinics}
           patients={patients}
           professionals={professionals}
           chairs={chairs}
@@ -447,7 +500,12 @@ export default function Agenda() {
           blocks={agendaBlocks}
           access={access}
           actorName={actorName}
-          onCreateQuickPatient={(pt) => dispatch({ type: 'ADD_PATIENT', patient: pt })}
+          onCreateQuickPatient={(pt) => {
+            dispatch({ type: 'ADD_PATIENT', patient: pt });
+            toast(
+              `Pré-cadastro criado para ${pt.name}. Conclua os dados em Pacientes & Prontuários quando chegar na recepção.`
+            );
+          }}
           onSave={(appt) => {
             dispatch({
               type: 'AGENDA_SAVE_APPT',
@@ -469,16 +527,24 @@ export default function Agenda() {
           appt={selectedAppt}
           patient={patients.find((p) => p.id === selectedAppt.patientId)}
           professional={professionals.find((p) => p.id === selectedAppt.professionalId)}
+          clinics={clinics}
           chairs={chairs}
           access={access}
           onSetStatus={(ap, status) => {
+            const pt = patients.find((p) => p.id === ap.patientId);
             dispatch({
               type: 'AGENDA_PATCH_APPT',
               id: ap.id,
               patch: { status },
               audit: makeAudit(`Alterou status para "${status}" (${ap.date} ${ap.start})`),
             });
-            toast('Status atualizado!');
+            if (status === 'recepcao' && isPatientIncomplete(pt)) {
+              toast(
+                `Chegada registrada! Atenção recepção: conclua os dados de ${pt?.name} em Pacientes & Prontuários.`
+              );
+            } else {
+              toast('Status atualizado!');
+            }
           }}
           onEdit={(ap) => {
             setSelectedApptId(null);
@@ -491,6 +557,10 @@ export default function Agenda() {
           onOpenRecord={(ptId) => {
             setSelectedApptId(null);
             navigate(`/pacientes/${ptId}`);
+          }}
+          onCompleteRegistration={(ptId) => {
+            setSelectedApptId(null);
+            navigate(`/pacientes?complete=${ptId}`);
           }}
           onWhatsApp={(pt) =>
             toast(`Mensagem de confirmação enviada via WhatsApp para ${pt?.phone || 'paciente'}!`)
@@ -608,13 +678,32 @@ export default function Agenda() {
         />
       )}
 
-      {/* Configurações Administrativas da Agenda */}
-      {settingsOpen && access.canManageSettings && (
+      {/* Estrutura da Clínica, Cadeiras, Dentistas, Recepção & Permissões */}
+      {settingsModal && access.canManageSettings && (
         <AgendaSettings
+          initialTab={settingsModal.tab}
+          openNewForm={settingsModal.openNewForm}
+          clinics={clinics}
           chairs={chairs}
           professionals={professionals}
+          staffMembers={staffMembers}
           settings={agendaSettings}
           audit={agendaAudit}
+          onSaveClinic={(clinic, initialChairsCount) =>
+            dispatch({
+              type: 'AGENDA_SAVE_CLINIC',
+              clinic,
+              initialChairsCount,
+              audit: makeAudit(`Cadastrou/atualizou clínica "${clinic.name}"`),
+            })
+          }
+          onDeleteClinic={(id) =>
+            dispatch({
+              type: 'AGENDA_DELETE_CLINIC',
+              id,
+              audit: makeAudit(`Removeu clínica ${id}`),
+            })
+          }
           onSaveChair={(chair) =>
             dispatch({
               type: 'AGENDA_SAVE_CHAIR',
@@ -651,6 +740,20 @@ export default function Agenda() {
               audit: makeAudit(`Atualizou expediente do profissional ${id}`),
             })
           }
+          onSaveStaff={(member) =>
+            dispatch({
+              type: 'AGENDA_SAVE_STAFF',
+              member,
+              audit: makeAudit(`Cadastrou/convidou colaborador "${member.name}" (${member.role})`),
+            })
+          }
+          onDeleteStaff={(id) =>
+            dispatch({
+              type: 'AGENDA_DELETE_STAFF',
+              id,
+              audit: makeAudit(`Removeu colaborador ${id}`),
+            })
+          }
           onUpdateSettings={(patch) =>
             dispatch({
               type: 'AGENDA_SET_SETTINGS',
@@ -658,7 +761,8 @@ export default function Agenda() {
               audit: makeAudit(`Atualizou matriz de permissões/configurações da agenda`),
             })
           }
-          onClose={() => setSettingsOpen(false)}
+          onToast={toast}
+          onClose={() => setSettingsModal(null)}
         />
       )}
     </div>

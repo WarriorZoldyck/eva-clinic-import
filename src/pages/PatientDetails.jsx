@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { age, fmtDate, BRL, todayISO, uid } from '../lib/utils';
+import { isPatientIncomplete } from '../lib/agenda/model';
 import { PROCEDURES, procById, PLAN_STATUS } from '../lib/dental';
 import Odontogram from '../components/Odontogram';
 import DentalViewer3D from '../components/DentalViewer3D';
@@ -118,6 +119,33 @@ export default function PatientDetails() {
         </button>
       </div>
 
+      {/* Alerta caso tenha vindo de Pré-cadastro Rápido pela Agenda */}
+      {isPatientIncomplete(patient) && (
+        <div
+          className="card row between wrap mb"
+          style={{
+            padding: '12px 18px',
+            borderColor: 'rgba(245, 158, 11, 0.45)',
+            background: 'rgba(245, 158, 11, 0.1)',
+            gap: 12,
+          }}
+        >
+          <div className="row" style={{ gap: 10 }}>
+            <AlertTriangle size={18} color="#f59e0b" />
+            <span className="small">
+              <b style={{ color: '#f59e0b' }}>Ficha Cadastral Pendente:</b> este paciente foi adicionado por pré-cadastro rápido na Agenda. Conclua CPF, data de nascimento e endereço na recepção.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-xs"
+            onClick={() => navigate(`/pacientes?complete=${patient.id}`)}
+          >
+            Concluir Dados Cadastrais →
+          </button>
+        </div>
+      )}
+
       {/* Hero do Paciente — Layout Fiel à Referência Clínica (Image 2) */}
       <div className="patient-clinical-header-card mb">
         <div className="row" style={{ gap: 16 }}>
@@ -145,7 +173,10 @@ export default function PatientDetails() {
               {patient.name}
             </h2>
             <div className="small faint" style={{ marginTop: 2, color: '#64748b' }}>
-              {age(patient.birth)} anos, {patient.gender === 'F' ? 'Feminino' : 'Masculino'} • {fmtDate(patient.birth)} • Prontuário: #{patient.id.replace('pt', '100')}
+              {patient.birth ? `${age(patient.birth)} anos` : 'Idade pendente'},{' '}
+              {patient.gender === 'F' ? 'Feminino' : 'Masculino'} •{' '}
+              {patient.birth ? fmtDate(patient.birth) : 'Nascimento pendente'} • Prontuário: #
+              {patient.id.replace('pt', '100')}
             </div>
           </div>
         </div>
