@@ -185,16 +185,36 @@ export function mergeCloudWithLocalAgenda(cloud, local) {
     };
   });
 
-  // Preserva flags locais de pré-cadastro rápido nos pacientes sincronizados
+  // Preserva flags locais de pré-cadastro rápido e campos complementares da Ficha Clínica nos pacientes sincronizados
   const localPtById = new Map((local?.patients || []).map((p) => [p.id, p]));
   const patients = (cloud.patients || []).map((p) => {
     const lp = localPtById.get(p.id);
     if (!lp) return p;
     return {
+      ...lp,
       ...p,
+      address: (typeof p.address === 'string' && p.address) || lp.address || '',
       incompleteRegistration: lp.incompleteRegistration,
       quickOrigin: lp.quickOrigin,
+      adSource: lp.adSource,
+      referredBy: lp.referredBy,
       quickNotes: lp.quickNotes,
+      rg: lp.rg,
+      responsibleProfessionalId: lp.responsibleProfessionalId,
+      secondaryPhone: lp.secondaryPhone,
+      instagram: lp.instagram,
+      facebook: lp.facebook,
+      cep: lp.cep,
+      neighborhood: lp.neighborhood,
+      city: lp.city,
+      maritalStatus: lp.maritalStatus,
+      occupation: lp.occupation,
+      fatherName: lp.fatherName,
+      motherName: lp.motherName,
+      guardianName: lp.guardianName,
+      guardianPhone: lp.guardianPhone,
+      insuranceNumber: lp.insuranceNumber,
+      notes: lp.notes || p.notes,
     };
   });
 

@@ -50,6 +50,32 @@ function formatCpf(val) {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
 }
 
+function formatCep(val) {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 5)}-${digits.slice(5, 8)}`;
+}
+
+function normalizeOriginCategory(raw) {
+  if (!raw) return 'Indicação';
+  const s = String(raw).toLowerCase();
+  if (s.includes('anúncio') || s.includes('anuncio') || s.includes('tráfego') || s.includes('ads')) {
+    return 'Anúncio (Tráfego Pago)';
+  }
+  if (s.includes('porta') || s.includes('fachada') || s.includes('passante') || s.includes('recepção')) {
+    return 'Porta / Fachada';
+  }
+  if (s.includes('indica')) return 'Indicação';
+  if (s.includes('instagram') || s.includes('facebook') || s.includes('redes')) {
+    return 'Redes Sociais (Orgânico)';
+  }
+  if (s.includes('google') || s.includes('site')) return 'Busca no Google / Site';
+  if (s.includes('convênio') || s.includes('convenio')) return 'Convênio';
+  if (s.includes('whatsapp')) return 'WhatsApp';
+  return raw;
+}
+
 function normalizeAddressString(addr) {
   if (!addr) return '';
   if (typeof addr === 'string') return addr;
@@ -93,6 +119,7 @@ export default function PatientDetails() {
         <PatientFichaClinicaForm
           isNew
           initial={{}}
+          professionals={state.professionals}
           onSave={(data) => {
             const newPt = {
               id: uid('pt'),
@@ -371,6 +398,7 @@ export default function PatientDetails() {
         <PatientFichaClinicaForm
           key={patient.id}
           initial={patient}
+          professionals={state.professionals}
           onSave={(patch) => {
             dispatch({
               type: 'UPDATE_PATIENT',
@@ -904,31 +932,54 @@ export default function PatientDetails() {
 // ============================================================================
 // FORMULÁRIO COMPLETO E EDITÁVEL DE FICHA CLÍNICA (DADOS CADASTRAIS DO PACIENTE)
 // ============================================================================
-export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, onCancel }) {
+export function PatientFichaClinicaForm({
+  initial = {},
+  isNew = false,
+  professionals: professionalsProp,
+  onSave,
+  onCancel,
+}) {
+  const { state } = useApp();
+  const professionals = professionalsProp || state?.professionals || [];
+
   const [name, setName] = useState(initial.name || '');
+  const [gender, setGender] = useState(initial.gender || 'F');
+  const [birth, setBirth] = useState(initial.birth || initial.birthDate || '');
   const [cpf, setCpf] = useState(initial.cpf || '');
   const [rg, setRg] = useState(initial.rg || '');
-  const [birth, setBirth] = useState(initial.birth || initial.birthDate || '');
-  const [gender, setGender] = useState(initial.gender || 'F');
-  const [maritalStatus, setMaritalStatus] = useState(initial.maritalStatus || 'Solteiro(a)');
-  const [occupation, setOccupation] = useState(initial.occupation || '');
+  const [responsibleProfessionalId, setResponsibleProfessionalId] = useState(
+    initial.responsibleProfessionalId || professionals[0]?.id || ''
+  );
 
   const [phone, setPhone] = useState(initial.phone || '');
   const [secondaryPhone, setSecondaryPhone] = useState(initial.secondaryPhone || '');
+  const [showSecondPhone, setShowSecondPhone] = useState(Boolean(initial.secondaryPhone));
   const [email, setEmail] = useState(initial.email || '');
+  const [instagram, setInstagram] = useState(initial.instagram || '');
+  const [facebook, setFacebook] = useState(initial.facebook || '');
+
+  const [quickOrigin, setQuickOrigin] = useState(normalizeOriginCategory(initial.quickOrigin));
+  const [adSource, setAdSource] = useState(initial.adSource || 'Instagram Ads');
+  const [referredBy, setReferredBy] = useState(initial.referredBy || '');
+
   const [cep, setCep] = useState(initial.cep || '');
   const [address, setAddress] = useState(normalizeAddressString(initial.address));
   const [neighborhood, setNeighborhood] = useState(initial.neighborhood || '');
   const [city, setCity] = useState(initial.city || 'São Paulo/SP');
 
-  const [insurance, setInsurance] = useState(initial.insurance || 'Particular');
-  const [insuranceNumber, setInsuranceNumber] = useState(initial.insuranceNumber || '');
+  const [maritalStatus, setMaritalStatus] = useState(initial.maritalStatus || 'Solteiro(a)');
+  const [occupation, setOccupation] = useState(initial.occupation || '');
+  const [fatherName, setFatherName] = useState(initial.fatherName || '');
+  const [motherName, setMotherName] = useState(initial.motherName || '');
   const [guardianName, setGuardianName] = useState(initial.guardianName || '');
   const [guardianPhone, setGuardianPhone] = useState(initial.guardianPhone || '');
 
-  const [quickOrigin, setQuickOrigin] = useState(initial.quickOrigin || 'WhatsApp');
+  const [insurance, setInsurance] = useState(initial.insurance || 'Particular');
   const [tags, setTags] = useState(Array.isArray(initial.tags) ? initial.tags : []);
   const [notes, setNotes] = useState(initial.notes || initial.quickNotes || '');
+
+  const calculatedAge = age(birth);
+  const isMinor = calculatedAge !== null && calculatedAge < 18;
 
   const toggleTag = (tag) => {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -939,31 +990,35 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
     if (!name.trim()) return;
     onSave({
       name: name.trim(),
-      cpf: cpf.trim(),
-      rg: rg.trim(),
+      gender,
       birth,
       birthDate: birth,
-      gender,
-      maritalStatus,
-      occupation: occupation.trim(),
+      cpf: cpf.trim(),
+      rg: rg.trim(),
+      responsibleProfessionalId,
       phone: phone.trim(),
-      secondaryPhone: secondaryPhone.trim(),
+      secondaryPhone: showSecondPhone ? secondaryPhone.trim() : '',
       email: email.trim(),
+      instagram: instagram.trim(),
+      facebook: facebook.trim(),
+      quickOrigin,
+      adSource: quickOrigin === 'Anúncio (Tráfego Pago)' ? adSource : '',
+      referredBy: quickOrigin === 'Indicação' ? referredBy.trim() : '',
       cep: cep.trim(),
       address: address.trim(),
       neighborhood: neighborhood.trim(),
       city: city.trim(),
+      maritalStatus,
+      occupation: occupation.trim(),
+      fatherName: isMinor ? fatherName.trim() : '',
+      motherName: isMinor ? motherName.trim() : '',
+      guardianName: isMinor ? guardianName.trim() : '',
+      guardianPhone: isMinor ? guardianPhone.trim() : '',
       insurance,
-      insuranceNumber: insuranceNumber.trim(),
-      guardianName: guardianName.trim(),
-      guardianPhone: guardianPhone.trim(),
-      quickOrigin,
       tags,
       notes: notes.trim(),
     });
   };
-
-  const calculatedAge = age(birth);
 
   return (
     <form onSubmit={handleSubmit} className="card col" style={{ gap: 20 }}>
@@ -974,7 +1029,7 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
             {isNew ? 'Cadastrar Novo Paciente — Ficha Cadastral' : `Ficha Clínica & Dados Cadastrais — ${initial.name}`}
           </h3>
           <span className="sub">
-            Todos os campos abaixo são editáveis pela recepção e pelos dentistas autorizados.
+            Dados cadastrais completos, prestador responsável, origem de aquisição, endereço e dados complementares.
           </span>
         </div>
 
@@ -990,10 +1045,10 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
         </div>
       </div>
 
-      {/* 1. Identificação Pessoal */}
+      {/* 1. Identificação Pessoal & Prestador Responsável */}
       <div>
         <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
-          1. Identificação do Paciente
+          1. Identificação Pessoal & Prestador Responsável
         </h4>
         <div className="grid g-3">
           <div className="field" style={{ gridColumn: 'span 2' }}>
@@ -1009,10 +1064,21 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
           </div>
 
           <div className="field">
+            <label>Sexo *</label>
+            <select className="select" value={gender} onChange={(e) => setGender(e.target.value)}>
+              <option value="F">Feminino</option>
+              <option value="M">Masculino</option>
+              <option value="O">Outro</option>
+            </select>
+          </div>
+
+          <div className="field">
             <label>
               Data de Nascimento *{' '}
               {calculatedAge !== null && (
-                <span style={{ color: 'var(--brand)', fontWeight: 700 }}>({calculatedAge} anos)</span>
+                <span style={{ color: isMinor ? '#f59e0b' : 'var(--brand)', fontWeight: 700 }}>
+                  ({calculatedAge} anos{isMinor ? ' • Menor de idade' : ''})
+                </span>
               )}
             </label>
             <input
@@ -1038,7 +1104,7 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
           </div>
 
           <div className="field">
-            <label>RG / Documento</label>
+            <label>Documento (RG)</label>
             <input
               type="text"
               className="input"
@@ -1048,51 +1114,63 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
             />
           </div>
 
-          <div className="field">
-            <label>Gênero</label>
-            <select className="select" value={gender} onChange={(e) => setGender(e.target.value)}>
-              <option value="F">Feminino</option>
-              <option value="M">Masculino</option>
-              <option value="O">Outro</option>
-            </select>
-          </div>
-
-          <div className="field">
-            <label>Estado Civil</label>
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Prestador Responsável (Dentista) *</label>
             <select
               className="select"
-              value={maritalStatus}
-              onChange={(e) => setMaritalStatus(e.target.value)}
+              value={responsibleProfessionalId}
+              onChange={(e) => setResponsibleProfessionalId(e.target.value)}
             >
-              <option>Solteiro(a)</option>
-              <option>Casado(a)</option>
-              <option>União Estável</option>
-              <option>Divorciado(a)</option>
-              <option>Viúvo(a)</option>
+              {professionals.length === 0 ? (
+                <option value="">Profissional Principal da Clínica</option>
+              ) : (
+                professionals.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.name} {pr.specialty ? `— ${pr.specialty}` : ''} {pr.cro ? `(${pr.cro})` : ''}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
-          <div className="field" style={{ gridColumn: 'span 2' }}>
-            <label>Profissão / Ocupação</label>
-            <input
-              type="text"
-              className="input"
-              placeholder="Ex.: Engenheira Civil, Estudante..."
-              value={occupation}
-              onChange={(e) => setOccupation(e.target.value)}
-            />
+          <div className="field">
+            <label>Convênio / Plano Odontológico</label>
+            <select
+              className="select"
+              value={insurance}
+              onChange={(e) => setInsurance(e.target.value)}
+            >
+              <option value="Particular">Particular</option>
+              <option value="OdontoPrev">OdontoPrev</option>
+              <option value="Amil Dental">Amil Dental</option>
+              <option value="SulAmérica Odonto">SulAmérica Odonto</option>
+              <option value="Bradesco Dental">Bradesco Dental</option>
+              <option value="Unimed Odonto">Unimed Odonto</option>
+            </select>
           </div>
         </div>
       </div>
 
-      {/* 2. Contatos & Endereço */}
+      {/* 2. Telefones, E-mail, Redes Sociais & Como Conheceu a Clínica */}
       <div>
         <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
-          2. Contatos & Endereço Residencial
+          2. Contatos, Redes Sociais & Como Conheceu a Clínica
         </h4>
         <div className="grid g-3">
           <div className="field">
-            <label>WhatsApp / Celular Principal *</label>
+            <div className="row between" style={{ marginBottom: 4 }}>
+              <label style={{ marginBottom: 0 }}>Telefone / Celular (WhatsApp) *</label>
+              {!showSecondPhone && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  style={{ padding: '1px 6px', fontSize: 11, color: 'var(--brand)' }}
+                  onClick={() => setShowSecondPhone(true)}
+                >
+                  + Mais um telefone
+                </button>
+              )}
+            </div>
             <input
               type="text"
               className="input"
@@ -1104,17 +1182,32 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
             />
           </div>
 
-          <div className="field">
-            <label>Telefone Secundário / Recado</label>
-            <input
-              type="text"
-              className="input"
-              placeholder="(11) 3333-4444"
-              value={secondaryPhone}
-              onChange={(e) => setSecondaryPhone(formatPhone(e.target.value))}
-              maxLength={15}
-            />
-          </div>
+          {showSecondPhone && (
+            <div className="field">
+              <div className="row between" style={{ marginBottom: 4 }}>
+                <label style={{ marginBottom: 0 }}>2º Telefone / Recado</label>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  style={{ padding: '1px 6px', fontSize: 11 }}
+                  onClick={() => {
+                    setSecondaryPhone('');
+                    setShowSecondPhone(false);
+                  }}
+                >
+                  Remover
+                </button>
+              </div>
+              <input
+                type="text"
+                className="input"
+                placeholder="(11) 3333-4444 ou 2º celular"
+                value={secondaryPhone}
+                onChange={(e) => setSecondaryPhone(formatPhone(e.target.value))}
+                maxLength={15}
+              />
+            </div>
+          )}
 
           <div className="field">
             <label>E-mail</label>
@@ -1128,18 +1221,102 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
           </div>
 
           <div className="field">
+            <label>Instagram</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="@usuario"
+              value={instagram}
+              onChange={(e) => setInstagram(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Facebook</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Nome ou link do perfil no Facebook"
+              value={facebook}
+              onChange={(e) => setFacebook(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Como conheceu a clínica *</label>
+            <select
+              className="select"
+              value={quickOrigin}
+              onChange={(e) => setQuickOrigin(e.target.value)}
+            >
+              <option value="Indicação">Indicação (Paciente / Amigo / Familiar)</option>
+              <option value="Porta / Fachada">Porta / Fachada (Passante)</option>
+              <option value="Anúncio (Tráfego Pago)">Anúncio (Tráfego Pago)</option>
+              <option value="Redes Sociais (Orgânico)">Redes Sociais (Orgânico)</option>
+              <option value="Busca no Google / Site">Busca no Google / Site</option>
+              <option value="Convênio">Convênio</option>
+              <option value="WhatsApp">WhatsApp</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+
+          {/* Subfiltro automático quando for Anúncio */}
+          {quickOrigin === 'Anúncio (Tráfego Pago)' && (
+            <div className="field">
+              <label style={{ color: 'var(--brand)', fontWeight: 700 }}>
+                Origem do Anúncio (Canal de Tráfego) *
+              </label>
+              <select
+                className="select"
+                value={adSource}
+                onChange={(e) => setAdSource(e.target.value)}
+              >
+                <option value="Instagram Ads">Instagram Ads</option>
+                <option value="Facebook Ads">Facebook Ads</option>
+                <option value="Google Ads">Google Ads (Pesquisa / Maps)</option>
+                <option value="TikTok / YouTube Ads">TikTok / YouTube Ads</option>
+                <option value="Campanha WhatsApp / Meta">Campanha WhatsApp / Meta</option>
+                <option value="Outro Anúncio">Outro Anúncio</option>
+              </select>
+            </div>
+          )}
+
+          {/* Campo complementar quando for Indicação */}
+          {quickOrigin === 'Indicação' && (
+            <div className="field">
+              <label>Quem indicou? (Opcional — Indica+)</label>
+              <input
+                type="text"
+                className="input"
+                placeholder="Nome de quem indicou a clínica"
+                value={referredBy}
+                onChange={(e) => setReferredBy(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 3. Endereço com CEP */}
+      <div>
+        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
+          3. Endereço Residencial (com CEP)
+        </h4>
+        <div className="grid g-3">
+          <div className="field">
             <label>CEP</label>
             <input
               type="text"
               className="input"
               placeholder="00000-000"
               value={cep}
-              onChange={(e) => setCep(e.target.value)}
+              onChange={(e) => setCep(formatCep(e.target.value))}
+              maxLength={9}
             />
           </div>
 
           <div className="field" style={{ gridColumn: 'span 2' }}>
-            <label>Logradouro (Rua, Avenida, Número e Complemento)</label>
+            <label>Endereço (Rua, Avenida, Número e Complemento)</label>
             <input
               type="text"
               className="input"
@@ -1173,86 +1350,106 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
         </div>
       </div>
 
-      {/* 3. Convênio & Responsável Legal */}
+      {/* 4. Dados Complementares (Estado Civil, Profissão e Filiação apenas para Menores de Idade) */}
       <div>
         <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
-          3. Convênio Odontológico & Contato de Emergência / Responsável
+          4. Dados Complementares
         </h4>
-        <div className="grid g-2">
+        <div className="grid g-3">
           <div className="field">
-            <label>Convênio / Plano Odontológico</label>
+            <label>Estado Civil</label>
             <select
               className="select"
-              value={insurance}
-              onChange={(e) => setInsurance(e.target.value)}
+              value={maritalStatus}
+              onChange={(e) => setMaritalStatus(e.target.value)}
             >
-              <option value="Particular">Particular</option>
-              <option value="OdontoPrev">OdontoPrev</option>
-              <option value="Amil Dental">Amil Dental</option>
-              <option value="SulAmérica Odonto">SulAmérica Odonto</option>
-              <option value="Bradesco Dental">Bradesco Dental</option>
-              <option value="Unimed Odonto">Unimed Odonto</option>
+              <option>Solteiro(a)</option>
+              <option>Casado(a)</option>
+              <option>União Estável</option>
+              <option>Divorciado(a)</option>
+              <option>Viúvo(a)</option>
             </select>
           </div>
 
-          <div className="field">
-            <label>Nº da Carteirinha / Matrícula do Convênio</label>
+          <div className="field" style={{ gridColumn: 'span 2' }}>
+            <label>Profissão / Ocupação</label>
             <input
               type="text"
               className="input"
-              placeholder="Opcional para atendimento particular"
-              value={insuranceNumber}
-              onChange={(e) => setInsuranceNumber(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label>Responsável Legal / Contato de Emergência</label>
-            <input
-              type="text"
-              className="input"
-              placeholder="Nome de familiar ou responsável (para menores)"
-              value={guardianName}
-              onChange={(e) => setGuardianName(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label>Telefone do Responsável / Emergência</label>
-            <input
-              type="text"
-              className="input"
-              placeholder="(11) 99999-9999"
-              value={guardianPhone}
-              onChange={(e) => setGuardianPhone(formatPhone(e.target.value))}
-              maxLength={15}
+              placeholder="Ex.: Engenheira Civil, Empresário, Estudante..."
+              value={occupation}
+              onChange={(e) => setOccupation(e.target.value)}
             />
           </div>
         </div>
-      </div>
 
-      {/* 4. Origem, Etiquetas & Observações da Recepção */}
-      <div>
-        <h4 style={{ fontSize: 12.5, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.08em', marginBottom: 12 }}>
-          4. Origem, Classificação & Observações da Recepção
-        </h4>
-        <div className="grid g-2">
-          <div className="field">
-            <label>Como conheceu a clínica (Origem)</label>
-            <select
-              className="select"
-              value={quickOrigin}
-              onChange={(e) => setQuickOrigin(e.target.value)}
-            >
-              <option>WhatsApp</option>
-              <option>Indicação de Paciente (Indica+)</option>
-              <option>Instagram / Facebook</option>
-              <option>Google / Site</option>
-              <option>Convênio</option>
-              <option>Recepção / Passante</option>
-            </select>
+        {/* Filiação (Nome do Pai e da Mãe) exibida APENAS se for menor de idade (< 18 anos) */}
+        {isMinor && (
+          <div
+            className="card mt"
+            style={{
+              marginTop: 14,
+              padding: 16,
+              borderColor: 'rgba(245, 158, 11, 0.45)',
+              background: 'rgba(245, 158, 11, 0.08)',
+            }}
+          >
+            <div className="row between wrap" style={{ marginBottom: 12, gap: 8 }}>
+              <span className="small" style={{ fontWeight: 700, color: '#f59e0b' }}>
+                Paciente Menor de Idade ({calculatedAge} anos) — Dados Obrigatórios de Filiação / Responsáveis
+              </span>
+            </div>
+            <div className="grid g-2">
+              <div className="field">
+                <label>Nome da Mãe *</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Nome completo da mãe"
+                  value={motherName}
+                  onChange={(e) => setMotherName(e.target.value)}
+                  required={isMinor}
+                />
+              </div>
+
+              <div className="field">
+                <label>Nome do Pai</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Nome completo do pai"
+                  value={fatherName}
+                  onChange={(e) => setFatherName(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>Responsável Legal pelo Acompanhamento (se diferente)</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Nome do responsável legal"
+                  value={guardianName}
+                  onChange={(e) => setGuardianName(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>Telefone do Responsável Legal</label>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="(11) 99999-9999"
+                  value={guardianPhone}
+                  onChange={(e) => setGuardianPhone(formatPhone(e.target.value))}
+                  maxLength={15}
+                />
+              </div>
+            </div>
           </div>
+        )}
 
+        <div className="grid g-2" style={{ marginTop: 14 }}>
           <div className="field">
             <label>Etiquetas do Prontuário</label>
             <div className="row wrap" style={{ gap: 6, paddingTop: 4 }}>
@@ -1272,12 +1469,12 @@ export function PatientFichaClinicaForm({ initial = {}, isNew = false, onSave, o
             </div>
           </div>
 
-          <div className="field" style={{ gridColumn: '1 / -1' }}>
-            <label>Observações Cadastrais / Preferências de Atendimento</label>
-            <textarea
-              className="textarea"
-              rows={3}
-              placeholder="Ex.: Prefere horários no início da manhã, emitir nota fiscal para reembolso..."
+          <div className="field">
+            <label>Observações Cadastrais / Preferências</label>
+            <input
+              type="text"
+              className="input"
+              placeholder="Ex.: Prefere atendimento pela manhã, nota fiscal para reembolso..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />

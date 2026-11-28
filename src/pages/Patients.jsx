@@ -10,35 +10,10 @@ import {
   ChevronRight,
   ShieldAlert,
   Phone,
-  X,
   HeartPulse,
-  Sparkles,
   AlertTriangle,
   ClipboardCheck,
 } from 'lucide-react';
-
-// Máscara dinâmica de telefone / WhatsApp
-function formatPhone(val) {
-  if (!val) return '';
-  const digits = String(val).replace(/\D/g, '').slice(0, 11);
-  if (digits.length === 0) return '';
-  if (digits.length <= 2) return `(${digits}`;
-  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
-  if (digits.length <= 10) {
-    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
-  }
-  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
-}
-
-// Máscara de CPF
-function formatCpf(val) {
-  if (!val) return '';
-  const digits = String(val).replace(/\D/g, '').slice(0, 11);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
-  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
-}
 
 export default function Patients() {
   const { state, dispatch, toast } = useApp();
@@ -67,27 +42,6 @@ export default function Patients() {
     }
   };
 
-  // Form novo paciente
-  const [name, setName] = useState('');
-  const [gender, setGender] = useState('F');
-  const [birth, setBirth] = useState('');
-  const [cpf, setCpf] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [insurance, setInsurance] = useState('Particular');
-
-  const resetForm = () => {
-    setName('');
-    setGender('F');
-    setBirth('');
-    setCpf('');
-    setPhone('');
-    setEmail('');
-    setAddress('');
-    setInsurance('Particular');
-  };
-
   const incompleteCount = useMemo(
     () => state.patients.filter((p) => isPatientIncomplete(p)).length,
     [state.patients]
@@ -113,27 +67,13 @@ export default function Patients() {
     });
   }, [state.patients, query, filterInsurance, filterTag]);
 
-  const handleCreatePatient = (e) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      toast('Informe o nome do paciente.');
-      return;
-    }
-
+  const handleSaveNewPatient = (data) => {
     const newPatient = {
       id: uid('pt'),
-      name: name.trim(),
-      gender,
-      birth: birth || '1995-01-01',
-      cpf: cpf.trim() || '',
-      phone: phone.trim() || '(11) 90000-0000',
-      email: email.trim() || `${name.toLowerCase().split(' ')[0]}@email.com`,
-      insurance,
-      address: address.trim() || 'São Paulo/SP',
+      ...data,
       createdAt: todayISO(),
-      color: colorFor(name),
-      tags: [],
-      incompleteRegistration: !cpf.trim() || !birth,
+      color: colorFor(data.name || 'Paciente'),
+      incompleteRegistration: !data.cpf || !data.birth,
       anamnesis: {
         allergies: 'Nenhuma',
         conditions: 'Nenhuma',
@@ -141,13 +81,12 @@ export default function Patients() {
         smoker: false,
         pregnant: false,
         bleeding: false,
-        complaint: 'Consulta inicial de avaliação',
+        complaint: data.notes || 'Consulta inicial de avaliação',
         updatedAt: todayISO(),
       },
     };
 
     dispatch({ type: 'ADD_PATIENT', patient: newPatient });
-    resetForm();
     setNewModalOpen(false);
     toast(`Paciente ${newPatient.name} cadastrado com sucesso!`);
     navigate(`/pacientes/${newPatient.id}`);
@@ -166,10 +105,7 @@ export default function Patients() {
         <div className="actions">
           <button
             className="btn btn-primary"
-            onClick={() => {
-              resetForm();
-              setNewModalOpen(true);
-            }}
+            onClick={() => setNewModalOpen(true)}
             id="btn-open-new-patient-modal"
           >
             <Plus size={16} />
@@ -466,353 +402,54 @@ export default function Patients() {
 
       {/* Modal de Conclusão de Pré-Cadastro Rápido (Recepção) */}
       {completingPatient && (
-        <CompleteRegistrationModal
-          key={completingPatient.id}
-          patient={completingPatient}
-          onClose={closeCompleteModal}
-          onSave={(patch, openProntuario) => {
-            dispatch({
-              type: 'UPDATE_PATIENT',
-              id: completingPatient.id,
-              patch: {
-                ...patch,
-                incompleteRegistration: false,
-                tags: (completingPatient.tags || []).filter((t) => t !== 'Pré-cadastro'),
-              },
-            });
-            closeCompleteModal();
-            toast(`Ficha cadastral de ${patch.name} concluída com sucesso!`);
-            if (openProntuario) navigate(`/pacientes/${completingPatient.id}`);
-          }}
-        />
+        <div className="modal-backdrop" onClick={closeCompleteModal}>
+          <div
+            className="modal wide"
+            style={{ maxWidth: 980, maxHeight: '92vh', overflowY: 'auto', padding: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PatientFichaClinicaForm
+              key={completingPatient.id}
+              initial={completingPatient}
+              professionals={state.professionals}
+              onCancel={closeCompleteModal}
+              onSave={(patch) => {
+                dispatch({
+                  type: 'UPDATE_PATIENT',
+                  id: completingPatient.id,
+                  patch: {
+                    ...patch,
+                    incompleteRegistration: false,
+                    tags: (patch.tags || []).filter((t) => t !== 'Pré-cadastro'),
+                  },
+                });
+                closeCompleteModal();
+                toast(`Ficha cadastral de ${patch.name} concluída com sucesso!`);
+                navigate(`/pacientes/${completingPatient.id}`);
+              }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Modal de Cadastro Completo de Novo Paciente */}
       {newModalOpen && (
         <div className="modal-backdrop" onClick={() => setNewModalOpen(false)}>
-          <div className="modal wide" onClick={(e) => e.stopPropagation()}>
-            <form onSubmit={handleCreatePatient}>
-              <div className="modal-head">
-                <h3>Cadastrar Novo Paciente</h3>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-xs"
-                  onClick={() => setNewModalOpen(false)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="modal-body">
-                <div className="grid g-2">
-                  <div className="field">
-                    <label>Nome Completo *</label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Ex: Beatriz Lima e Silva"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="grid g-2">
-                    <div className="field">
-                      <label>Gênero</label>
-                      <select
-                        className="select"
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value)}
-                      >
-                        <option value="F">Feminino</option>
-                        <option value="M">Masculino</option>
-                        <option value="O">Outro</option>
-                      </select>
-                    </div>
-
-                    <div className="field">
-                      <label>Data de Nascimento *</label>
-                      <input
-                        type="date"
-                        className="input"
-                        value={birth}
-                        onChange={(e) => setBirth(e.target.value)}
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid g-3">
-                  <div className="field">
-                    <label>CPF *</label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="000.000.000-00"
-                      value={cpf}
-                      onChange={(e) => setCpf(formatCpf(e.target.value))}
-                      maxLength={14}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label>WhatsApp / Celular *</label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="(00) 00000-0000"
-                      value={phone}
-                      onChange={(e) => setPhone(formatPhone(e.target.value))}
-                      maxLength={15}
-                      required
-                    />
-                  </div>
-
-                  <div className="field">
-                    <label>Convênio / Plano</label>
-                    <select
-                      className="select"
-                      value={insurance}
-                      onChange={(e) => setInsurance(e.target.value)}
-                    >
-                      <option value="Particular">Particular</option>
-                      <option value="OdontoPrev">OdontoPrev</option>
-                      <option value="Amil Dental">Amil Dental</option>
-                      <option value="SulAmérica Odonto">SulAmérica Odonto</option>
-                      <option value="Bradesco Dental">Bradesco Dental</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid g-2">
-                  <div className="field">
-                    <label>E-mail</label>
-                    <input
-                      type="email"
-                      className="input"
-                      placeholder="paciente@email.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Endereço Residencial</label>
-                    <input
-                      type="text"
-                      className="input"
-                      placeholder="Rua, número, bairro — Cidade/UF"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div
-                  className="callout"
-                  style={{
-                    marginTop: 8,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    background: 'var(--surface-2)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 10,
-                    padding: '10px 14px',
-                  }}
-                >
-                  <Sparkles size={16} color="var(--brand)" />
-                  <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                    A <b>Ficha de Anamnese Completa</b>, histórico médico e odontograma são preenchidos diretamente no prontuário do paciente após salvar.
-                  </span>
-                </div>
-              </div>
-
-              <div className="modal-foot">
-                <button type="button" className="btn" onClick={() => setNewModalOpen(false)}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" id="btn-save-patient">
-                  Cadastrar e Abrir Prontuário
-                </button>
-              </div>
-            </form>
+          <div
+            className="modal wide"
+            style={{ maxWidth: 980, maxHeight: '92vh', overflowY: 'auto', padding: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PatientFichaClinicaForm
+              isNew
+              initial={{}}
+              professionals={state.professionals}
+              onCancel={() => setNewModalOpen(false)}
+              onSave={handleSaveNewPatient}
+            />
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function CompleteRegistrationModal({ patient, onClose, onSave }) {
-  const [name, setName] = useState(patient.name || '');
-  const [gender, setGender] = useState(patient.gender || 'F');
-  const [birth, setBirth] = useState(patient.birth || '');
-  const [cpf, setCpf] = useState(patient.cpf || '');
-  const [phone, setPhone] = useState(patient.phone || '');
-  const [email, setEmail] = useState(patient.email || '');
-  const [insurance, setInsurance] = useState(patient.insurance || 'Particular');
-  const [address, setAddress] = useState(
-    typeof patient.address === 'string' ? patient.address : ''
-  );
-
-  const submit = (e, openProntuario = false) => {
-    e.preventDefault();
-    onSave(
-      {
-        name: name.trim(),
-        gender,
-        birth,
-        cpf: cpf.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        insurance,
-        address: address.trim() || 'São Paulo/SP',
-      },
-      openProntuario
-    );
-  };
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
-        <form onSubmit={(e) => submit(e, false)}>
-          <div className="modal-head">
-            <div>
-              <h3>Concluir Ficha Cadastral (Recepção)</h3>
-              <span className="small faint">
-                Paciente pré-cadastrado pela Agenda
-                {patient.quickOrigin ? ` · Origem: ${patient.quickOrigin}` : ''}
-                {patient.quickNotes ? ` · Obs.: "${patient.quickNotes}"` : ''}
-              </span>
-            </div>
-            <button type="button" className="btn btn-ghost btn-xs" onClick={onClose}>
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="modal-body">
-            <div className="grid g-2">
-              <div className="field">
-                <label>Nome Completo *</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="grid g-2">
-                <div className="field">
-                  <label>Gênero</label>
-                  <select
-                    className="select"
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value)}
-                  >
-                    <option value="F">Feminino</option>
-                    <option value="M">Masculino</option>
-                    <option value="O">Outro</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label>Data de Nascimento *</label>
-                  <input
-                    type="date"
-                    className="input"
-                    value={birth}
-                    onChange={(e) => setBirth(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid g-3">
-              <div className="field">
-                <label>CPF *</label>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="000.000.000-00"
-                  value={cpf}
-                  onChange={(e) => setCpf(formatCpf(e.target.value))}
-                  maxLength={14}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>WhatsApp / Celular *</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={phone}
-                  onChange={(e) => setPhone(formatPhone(e.target.value))}
-                  maxLength={15}
-                  required
-                />
-              </div>
-              <div className="field">
-                <label>Convênio / Plano</label>
-                <select
-                  className="select"
-                  value={insurance}
-                  onChange={(e) => setInsurance(e.target.value)}
-                >
-                  <option value="Particular">Particular</option>
-                  <option value="OdontoPrev">OdontoPrev</option>
-                  <option value="Amil Dental">Amil Dental</option>
-                  <option value="SulAmérica Odonto">SulAmérica Odonto</option>
-                  <option value="Bradesco Dental">Bradesco Dental</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid g-2">
-              <div className="field">
-                <label>E-mail</label>
-                <input
-                  type="email"
-                  className="input"
-                  placeholder="paciente@email.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Endereço Completo *</label>
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Rua, número, bairro — Cidade/UF"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="modal-foot">
-            <button type="button" className="btn" onClick={onClose}>
-              Cancelar
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={(e) => submit(e, true)}
-            >
-              Salvar e Abrir Prontuário
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Concluir Cadastro
-            </button>
-          </div>
-        </form>
-      </div>
     </div>
   );
 }
