@@ -33,6 +33,7 @@ import {
   PanelLeftOpen,
   HeartHandshake,
   BookOpen,
+  MessageCircle,
 } from 'lucide-react';
 import { BRL, todayISO } from '../lib/utils';
 
@@ -77,6 +78,11 @@ export default function Layout({ children }) {
   const todayAppts = state.appointments.filter(
     (a) => a.date === todayISO() && a.status !== 'cancelado'
   );
+  const unreadChatCount = (state.crmConversations || []).reduce(
+    (sum, c) => sum + (c.archived ? 0 : c.unread || 0),
+    0
+  );
+  const unreadCrmNotifs = (state.crmNotifications || []).filter((n) => !n.read);
 
   return (
     <div className="app">
@@ -168,6 +174,15 @@ export default function Layout({ children }) {
         >
           <Kanban size={18} />
           <span>Pipeline (CRM)</span>
+          {unreadChatCount > 0 && (
+            <span
+              className="nav-badge"
+              style={{ background: '#25d366', color: '#fff' }}
+              title={`${unreadChatCount} mensagens não lidas no Chat WhatsApp`}
+            >
+              {unreadChatCount}
+            </span>
+          )}
         </NavLink>
 
         <NavLink
@@ -306,7 +321,9 @@ export default function Layout({ children }) {
                 id="btn-notifications"
               >
                 <Bell size={18} />
-                {(lowStock.length > 0 || todayAppts.length > 0) && <span className="dot" />}
+                {(lowStock.length > 0 || todayAppts.length > 0 || unreadCrmNotifs.length > 0) && (
+                  <span className="dot" />
+                )}
               </button>
 
               {notificationsOpen && (
@@ -339,6 +356,36 @@ export default function Layout({ children }) {
                     </div>
 
                     <div className="col" style={{ gap: 8, maxHeight: 300, overflowY: 'auto' }}>
+                      {unreadCrmNotifs.map((n) => (
+                        <div
+                          key={n.id}
+                          className="list-item clickable"
+                          style={{
+                            background: 'rgba(37, 211, 102, 0.1)',
+                            border: '1px solid rgba(37, 211, 102, 0.25)',
+                            padding: 8,
+                            cursor: 'pointer',
+                          }}
+                          onClick={() => {
+                            dispatch({ type: 'CRM_NOTIFICATIONS_READ', id: n.id });
+                            setNotificationsOpen(false);
+                            navigate(
+                              n.conversationId
+                                ? `/pipeline?tab=chat&conv=${n.conversationId}`
+                                : '/pipeline?tab=chat'
+                            );
+                          }}
+                        >
+                          <MessageCircle size={16} color="#25d366" style={{ flexShrink: 0 }} />
+                          <div style={{ fontSize: 12 }}>
+                            <b>{n.title}</b>
+                            <div className="faint" style={{ marginTop: 2 }}>
+                              {String(n.text || '').slice(0, 70)}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
                       {lowStock.map((item) => (
                         <div
                           key={item.id}

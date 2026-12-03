@@ -6,6 +6,13 @@ import { useAuth } from './AuthContext';
 import { fetchCloudClinicData, queueCloudSync } from '../lib/clinicSync';
 import { ensureAgendaState, mergeCloudWithLocalAgenda, normalizeAppointment } from '../lib/agenda/model';
 import { agendaReducer } from '../lib/agenda/reducer';
+import { crmReducer } from '../lib/crm/reducer';
+import { ensureCrmState, pickCrmState } from '../lib/crm/model';
+
+// Garante as estruturas da Agenda (v3) e do CRM (leads + chat) em qualquer estado carregado.
+function ensureState(s) {
+  return ensureCrmState(ensureAgendaState(s));
+}
 
 const AppCtx = globalThis.__EVA_APP_CTX__ || (globalThis.__EVA_APP_CTX__ = createContext(null));
 
@@ -15,7 +22,7 @@ export function createCleanState(user) {
   const userCro = user?.cro || 'CRO-SP 00.000';
   const clinicTitle = user?.clinicName || 'Minha Clínica Odontológica';
 
-  return ensureAgendaState({
+  return ensureState({
     clinicName: clinicTitle,
     patients: [],
     appointments: [],
@@ -58,11 +65,11 @@ function loadUserData(user) {
   if (isDemo) {
     try {
       const raw = localStorage.getItem('eva-clinic-demo-v2');
-      if (raw) return ensureAgendaState(JSON.parse(raw));
+      if (raw) return ensureState(JSON.parse(raw));
     } catch {
       /* ignore */
     }
-    return ensureAgendaState(createSeed());
+    return ensureState(createSeed());
   }
 
   // Usuário real com conta própria
@@ -81,7 +88,7 @@ function loadUserData(user) {
         }
         return clean;
       }
-      return ensureAgendaState(parsed);
+      return ensureState(parsed);
     }
   } catch {
     /* ignore */
@@ -94,10 +101,12 @@ const planTotal = (p) => p.items.reduce((s, i) => s + i.price, 0) * (1 - (p.disc
 function reducer(state, a) {
   const agendaNext = agendaReducer(state, a);
   if (agendaNext !== undefined) return agendaNext;
+  const crmNext = crmReducer(state, a);
+  if (crmNext !== undefined) return crmNext;
 
   switch (a.type) {
     case 'SET_STATE':
-      return ensureAgendaState(a.payload);
+      return ensureState(a.payload);
 
     case 'RESET_TO_CLEAN':
       return createCleanState(a.user);
@@ -107,10 +116,10 @@ function reducer(state, a) {
       if (a.user && !a.user.isDemo && a.user.id !== 'usr_admin') {
         return state;
       }
-      return ensureAgendaState(createSeed());
+      return ensureState(createSeed());
 
     case 'RESET':
-      return !a.user || a.user.isDemo || a.user.id === 'usr_admin' ? ensureAgendaState(createSeed()) : createCleanState(a.user);
+      return !a.user || a.user.isDemo || a.user.id === 'usr_admin' ? ensureState(createSeed()) : createCleanState(a.user);
 
     case 'ADD_PATIENT':
       return { ...state, patients: [a.patient, ...state.patients] };
@@ -314,7 +323,7 @@ export function AppProvider({ children }) {
     // 2. Consulta a nuvem central (evaOsSupabase) para sincronizar dados reais entre qualquer máquina
     fetchCloudClinicData(currentUser.id, currentUser).then((cloudData) => {
       if (cloudData && !isDemoSeedData(cloudData)) {
-        const merged = ensureAgendaState(mergeCloudWithLocalAgenda(cloudData, local));
+        const merged = ensureState({ ...mergeCloudWithLocalAgenda(cloudData, local), ...pickCrmState(local) });
         dispatch({ type: 'SET_STATE', payload: merged });
         // Atualiza o cache local desta máquina
         try {
