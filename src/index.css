@@ -99,16 +99,22 @@ a { color: inherit; text-decoration: none; }
   border-right: 1px solid var(--border);
   background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
   backdrop-filter: blur(20px);
+  overflow-x: hidden;
+  overflow-y: auto;
   transition: width .28s var(--ease), padding .28s var(--ease), transform .35s var(--ease);
 }
 .sidebar.collapsed {
   width: 76px;
-  padding: 18px 8px;
+  padding: 16px 10px;
 }
 .sidebar.collapsed .brand {
-  padding: 6px 4px 18px;
+  flex-direction: column;
+  padding: 4px 0 14px;
+  gap: 10px;
   justify-content: center;
+  align-items: center;
 }
+.sidebar.collapsed .brand-text,
 .sidebar.collapsed .brand-name,
 .sidebar.collapsed .brand-sub,
 .sidebar.collapsed .nav-section,
@@ -117,13 +123,19 @@ a { color: inherit; text-decoration: none; }
 .sidebar.collapsed .eva-card {
   display: none !important;
 }
+.sidebar.collapsed .sidebar-collapse-btn {
+  margin-left: 0 !important;
+}
 .sidebar.collapsed .nav-link {
   justify-content: center;
   padding: 10px 0;
   gap: 0;
 }
+.sidebar.collapsed .nav-link svg {
+  flex-shrink: 0;
+}
 .sidebar.collapsed .nav-link.active::before {
-  left: -8px;
+  left: -10px;
 }
 .sidebar-collapse-btn {
   display: inline-flex;
@@ -131,6 +143,7 @@ a { color: inherit; text-decoration: none; }
   justify-content: center;
   width: 30px;
   height: 30px;
+  flex-shrink: 0;
   border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -144,8 +157,9 @@ a { color: inherit; text-decoration: none; }
   border-color: var(--border-strong);
 }
 .brand { display: flex; align-items: center; gap: 12px; padding: 6px 8px 22px; }
+.brand-text { min-width: 0; }
 .brand-logo {
-  width: 40px; height: 40px; border-radius: 12px; background: var(--brand-grad);
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; background: var(--brand-grad);
   display: grid; place-items: center; box-shadow: 0 8px 24px -6px rgba(124,92,255,.6);
 }
 .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
@@ -454,8 +468,18 @@ input[type=range] { accent-color: var(--brand); }
   .g-main { grid-template-columns: 1fr; }
 }
 @media (max-width: 920px) {
-  .sidebar { position: fixed; z-index: 60; height: 100vh; transform: translateX(-100%); background: var(--surface-solid); }
+  .sidebar, .sidebar.collapsed { position: fixed; z-index: 60; height: 100vh; width: var(--sidebar-w); padding: 18px 14px; transform: translateX(-100%); background: var(--surface-solid); }
+  .sidebar.collapsed .brand { flex-direction: row; justify-content: flex-start; padding: 6px 8px 22px; }
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .brand-name,
+  .sidebar.collapsed .brand-sub,
+  .sidebar.collapsed .nav-section,
+  .sidebar.collapsed .nav-badge,
+  .sidebar.collapsed .nav-link span,
+  .sidebar.collapsed .eva-card { display: revert !important; }
+  .sidebar.collapsed .nav-link { justify-content: flex-start; padding: 10px 12px; gap: 12px; }
   .sidebar.open { transform: none; }
+  .desktop-only { display: none !important; }
   .mobile-toggle { display: grid; }
   .g-2, .g-3 { grid-template-columns: 1fr; }
   .content { padding: 18px; }

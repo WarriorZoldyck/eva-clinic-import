@@ -89,16 +89,17 @@ export default function Layout({ children }) {
       {/* Sidebar de Navegação */}
       <aside className={`sidebar ${mobileOpen ? 'open ' : ''}${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="brand" style={{ position: 'relative' }}>
-          <div className="brand-logo" title={sidebarCollapsed ? "Eva Clinic" : undefined}>
+          <div className="brand-logo" title={sidebarCollapsed ? 'Eva Clinic' : undefined}>
             <Stethoscope size={22} color="#fff" />
           </div>
-          <div>
+          <div className="brand-text">
             <div className="brand-name">
               Eva<span>Clinic</span>
             </div>
             <div className="brand-sub">Software Odontológico Pro</div>
           </div>
           <button
+            type="button"
             className="sidebar-collapse-btn desktop-only"
             style={{ marginLeft: 'auto' }}
             onClick={toggleSidebar}
@@ -120,6 +121,7 @@ export default function Layout({ children }) {
         <NavLink
           to="/"
           end
+          title={sidebarCollapsed ? 'Dashboard' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -129,6 +131,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/agenda"
+          title={sidebarCollapsed ? 'Agenda' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -139,6 +142,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/pacientes"
+          title={sidebarCollapsed ? 'Pacientes & Prontuários' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -148,6 +152,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/tratamentos"
+          title={sidebarCollapsed ? 'Planos & Orçamentos' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -157,9 +162,9 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/guia-cirurgico"
+          title={sidebarCollapsed ? 'Guia Cirúrgico 3D' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
-          style={({ isActive }) => isActive ? {} : {}}
         >
           <Target size={18} />
           <span>Guia Cirúrgico</span>
@@ -169,6 +174,7 @@ export default function Layout({ children }) {
         <div className="nav-section">Gestão</div>
         <NavLink
           to="/pipeline"
+          title={sidebarCollapsed ? 'Pipeline (CRM)' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -187,6 +193,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/indica-mais"
+          title={sidebarCollapsed ? 'Indica+' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -197,6 +204,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/financeiro"
+          title={sidebarCollapsed ? 'Financeiro' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -206,6 +214,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/estoque"
+          title={sidebarCollapsed ? 'Estoque de Materiais' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -224,6 +233,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/assistente-eva"
+          title={sidebarCollapsed ? 'Assistente EVA AI' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
@@ -233,6 +243,7 @@ export default function Layout({ children }) {
 
         <NavLink
           to="/docs"
+          title={sidebarCollapsed ? 'Documentação' : undefined}
           className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
           onClick={() => setMobileOpen(false)}
         >
