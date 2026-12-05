@@ -10,6 +10,8 @@ import {
   Send,
 } from 'lucide-react';
 import { todayISO, uid } from '../../lib/utils';
+import { useAuth } from '../../store/AuthContext';
+import { publishStaffInvite } from '../../lib/staffInvites';
 import { WEEKDAYS_LONG } from '../../lib/agenda/constants';
 import { chairColor, clinicColor, defaultWorkHours } from '../../lib/agenda/model';
 import { PERMISSION_MATRIX } from '../../lib/agenda/permissions';
@@ -36,6 +38,7 @@ export default function AgendaSettings({
   onToast,
   onClose,
 }) {
+  const { currentUser } = useAuth();
   const [tab, setTab] = useState(initialTab);
 
   // 1. Formulário de Nova Clínica (+ quantidade inicial de cadeiras!)
@@ -133,10 +136,12 @@ export default function AgendaSettings({
     onToast?.(`Agenda de ${newProf.name} criada!`);
   };
 
-  const handleInviteStaff = (e) => {
+  const handleInviteStaff = async (e) => {
     e.preventDefault();
     if (!staffName.trim() || !staffEmail.trim()) return;
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const code = `EVA-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const selectedClinicObj =
+      staffClinicId !== 'all' ? clinics.find((c) => c.id === staffClinicId) : clinics[0];
     const member = {
       id: uid('st'),
       name: staffName.trim(),
@@ -149,23 +154,31 @@ export default function AgendaSettings({
       createdAt: todayISO(),
     };
     onSaveStaff(member);
+    await publishStaffInvite({
+      member,
+      ownerUser: currentUser,
+      clinicName: selectedClinicObj?.name || currentUser?.clinicName || 'Clínica Odontológica',
+    });
     setStaffName('');
     setStaffEmail('');
     setStaffPhone('');
-    onToast?.(`Convite gerado para ${member.name}! Copie o link/convite para enviar por WhatsApp ou e-mail.`);
+    onToast?.(
+      `Convite gerado para ${member.name} (Código da clínica: ${code})! Envie o link de convite por WhatsApp ou e-mail.`
+    );
   };
 
   const copyInviteMessage = (m) => {
     const roleLabel =
       m.role === 'reception' ? 'Recepção' : m.role === 'dentist' ? 'Dentista' : 'Gestor(a)';
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const text = `Olá, ${m.name}! Você foi convidado(a) para acessar o EvaClinic com o perfil "${roleLabel}". Acesse ${origin}/cadastro usando o e-mail ${m.email} (Código da clínica: ${m.inviteCode}).`;
+    const link = `${origin}/cadastro?modo=equipe&codigo=${encodeURIComponent(m.inviteCode)}&email=${encodeURIComponent(m.email)}`;
+    const text = `Olá, ${m.name}! Você foi convidado(a) para acessar o EvaClinic com o cargo "${roleLabel}".\n\nAcesse: ${link}\nE-mail: ${m.email}\nCódigo da clínica: ${m.inviteCode}`;
     if (navigator?.clipboard?.writeText) {
       navigator.clipboard.writeText(text);
     }
     setCopiedId(m.id);
     setTimeout(() => setCopiedId(null), 2200);
-    onToast?.('Mensagem de convite copiada! Cole no WhatsApp ou e-mail da equipe.');
+    onToast?.('Mensagem de convite com Código da Clínica copiada! Cole no WhatsApp ou e-mail.');
   };
 
   const toggleReceptionDentist = (profId) => {

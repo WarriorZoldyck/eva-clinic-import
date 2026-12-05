@@ -59,9 +59,9 @@ export default function Agenda() {
   const [search, setSearch] = useState('');
   const [selectedClinicId, setSelectedClinicId] = useState('all');
 
-  // Papel ativo (RBAC)
+  // Papel ativo (RBAC) — inicia automaticamente com o cargo do membro convidado (ex: recepção/dentista)
   const [actor, setActor] = useState(() => ({
-    role: 'admin',
+    role: currentUser?.agendaRole || 'admin',
     professionalId: professionals[0]?.id || '',
     patientId: patients[0]?.id || '',
   }));

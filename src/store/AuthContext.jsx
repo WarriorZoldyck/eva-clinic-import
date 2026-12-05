@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase, clinicSupabase, evaOsSupabase, checkEvaSubscriber, loginWithEvaOS } from '../lib/supabase';
+import { acceptStaffInvite, lookupStaffInvite, parseAgendaRole } from '../lib/staffInvites';
 
 const AUTH_STORAGE_KEY = 'eva_clinic_auth_v1';
 const ACCOUNTS_STORAGE_KEY = 'eva_clinic_accounts_v1';
@@ -188,27 +189,39 @@ export function AuthProvider({ children }) {
         .from('clinic_users')
         .select('*')
         .ilike('email', idClean)
-        .eq('password_hash', passClean)
         .maybeSingle();
 
       if (!clinicErr && clinicRow) {
-        const u = {
-          id: clinicRow.id,
-          email: clinicRow.email,
-          name: clinicRow.name,
-          username: clinicRow.email.split('@')[0],
-          clinicName: clinicRow.clinic_name || 'Minha Clínica Odontológica',
-          cro: clinicRow.cro || '',
-          phone: clinicRow.phone || '',
-          role: clinicRow.role || 'Cirurgião-Dentista / Responsável Técnico',
-          avatar: clinicRow.avatar || 'DR',
-          isEvaSubscriber: true,
-          isEvaSynced: true,
-          isDemo: false,
-          createdAt: clinicRow.created_at,
-        };
-        setCurrentUser(u);
-        return { success: true, user: u };
+        if (String(clinicRow.password_hash || '').startsWith('INVITE:')) {
+          return {
+            success: false,
+            error:
+              'Você tem um convite de equipe pendente! Acesse "Criar conta" → "Membro da Equipe" e informe o Código da Clínica para criar sua senha.',
+          };
+        }
+        if (clinicRow.password_hash === passClean) {
+          const isTeamMember = Boolean(clinicRow.eva_user_id && clinicRow.eva_user_id !== clinicRow.id);
+          const u = {
+            id: clinicRow.id,
+            clinicOwnerId: isTeamMember ? clinicRow.eva_user_id : clinicRow.id,
+            isTeamMember,
+            agendaRole: isTeamMember ? parseAgendaRole(clinicRow.role) : 'admin',
+            email: clinicRow.email,
+            name: clinicRow.name,
+            username: clinicRow.email.split('@')[0],
+            clinicName: clinicRow.clinic_name || 'Minha Clínica Odontológica',
+            cro: clinicRow.cro || '',
+            phone: clinicRow.phone || '',
+            role: clinicRow.role || 'Cirurgião-Dentista / Responsável Técnico',
+            avatar: clinicRow.avatar || 'DR',
+            isEvaSubscriber: true,
+            isEvaSynced: true,
+            isDemo: false,
+            createdAt: clinicRow.created_at,
+          };
+          setCurrentUser(u);
+          return { success: true, user: u };
+        }
       }
     } catch (err) {
       console.warn('Consulta clinic_users em nuvem:', err);
@@ -345,6 +358,22 @@ export function AuthProvider({ children }) {
     };
   };
 
+  // Verificação e ativação de convite de membro da equipe (com Código da Clínica)
+  const verifyStaffInvite = useCallback(async ({ email, inviteCode }) => {
+    return await lookupStaffInvite({ email, inviteCode });
+  }, []);
+
+  const registerTeamMember = useCallback(async ({ email, inviteCode, name, phone, cro, password }) => {
+    const res = await acceptStaffInvite({ email, inviteCode, name, phone, cro, password });
+    if (!res.success) return res;
+    setAccounts((prev) => [
+      ...prev.filter((a) => a.email?.toLowerCase() !== res.user.email.toLowerCase()),
+      { ...res.user, password },
+    ]);
+    setCurrentUser(res.user);
+    return res;
+  }, []);
+
   // Logout com limpeza completa da sessão
   const logout = async () => {
     try {
@@ -364,12 +393,14 @@ export function AuthProvider({ children }) {
       login,
       loginEva,
       register,
+      registerTeamMember,
+      verifyStaffInvite,
       logout,
       verifyEvaSubscriber,
       accounts,
       ADMIN_USER,
     }),
-    [currentUser, accounts, verifyEvaSubscriber]
+    [currentUser, accounts, verifyEvaSubscriber, registerTeamMember, verifyStaffInvite]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

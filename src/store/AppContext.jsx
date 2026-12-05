@@ -118,8 +118,9 @@ function loadUserData(user) {
     return ensureState(createSeed());
   }
 
-  // Usuário real com conta própria
-  const userKey = `eva-clinic-user-${user.id}`;
+  // Usuário real com conta própria (ou membro convidado compartilhando o workspace do dono da clínica)
+  const workspaceId = user.clinicOwnerId || user.id;
+  const userKey = `eva-clinic-user-${workspaceId}`;
   try {
     const raw = localStorage.getItem(userKey);
     if (raw) {
@@ -376,8 +377,9 @@ export function AppProvider({ children }) {
     const local = loadUserData(currentUser);
     dispatch({ type: 'SET_STATE', payload: local });
 
-    // 2. Consulta a nuvem central (evaOsSupabase) para sincronizar dados reais entre qualquer máquina
-    fetchCloudClinicData(currentUser.id, currentUser).then((cloudData) => {
+    // 2. Consulta a nuvem central (evaOsSupabase) usando o ID do workspace da clínica (dono ou membro da equipe)
+    const workspaceId = currentUser.clinicOwnerId || currentUser.id;
+    fetchCloudClinicData(workspaceId, currentUser).then((cloudData) => {
       if (cloudData && !isDemoSeedData(cloudData)) {
         const merged = ensureState({
           ...mergeCloudWithLocalAgenda(cloudData, local),
@@ -387,20 +389,21 @@ export function AppProvider({ children }) {
         dispatch({ type: 'SET_STATE', payload: merged });
         // Atualiza o cache local desta máquina
         try {
-          localStorage.setItem(`eva-clinic-user-${currentUser.id}`, JSON.stringify(merged));
+          localStorage.setItem(`eva-clinic-user-${workspaceId}`, JSON.stringify(merged));
         } catch {
           /* ignore */
         }
       }
     });
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.clinicOwnerId]);
 
   // Salva no localStorage desta máquina e sincroniza na nuvem central para todas as outras máquinas
   useEffect(() => {
     if (!currentUser) return;
 
     const isDemo = currentUser.isDemo || currentUser.id === 'usr_admin';
-    const key = isDemo ? 'eva-clinic-demo-v2' : `eva-clinic-user-${currentUser.id}`;
+    const workspaceId = currentUser.clinicOwnerId || currentUser.id;
+    const key = isDemo ? 'eva-clinic-demo-v2' : `eva-clinic-user-${workspaceId}`;
     try {
       localStorage.setItem(key, JSON.stringify(state));
     } catch {
@@ -408,8 +411,8 @@ export function AppProvider({ children }) {
     }
 
     // Sincroniza dados na nuvem central caso seja um usuário real
-    if (!isDemo && currentUser?.id) {
-      queueCloudSync(currentUser.id, state);
+    if (!isDemo && workspaceId) {
+      queueCloudSync(workspaceId, state);
     }
   }, [state, currentUser]);
 
