@@ -302,9 +302,13 @@ export default function Settings() {
                   value={graphVersion}
                   onChange={(e) => setGraphVersion(e.target.value)}
                 >
-                  <option value="v21.0">v21.0 (Recomendada)</option>
+                  <option value="v27.0">v27.0 (Atual / Recomendada)</option>
+                  <option value="v26.0">v26.0</option>
+                  <option value="v25.0">v25.0</option>
+                  <option value="v24.0">v24.0</option>
+                  <option value="v23.0">v23.0</option>
                   <option value="v22.0">v22.0</option>
-                  <option value="v20.0">v20.0</option>
+                  <option value="v21.0">v21.0</option>
                 </select>
                 <span className="small faint">Versão da API oficial usada nas chamadas de envio.</span>
               </div>

@@ -93,7 +93,7 @@ export const DEFAULT_CRM_SETTINGS = {
     phoneNumberId: '',
     accessToken: '',
     verifyToken: '',
-    graphVersion: 'v21.0',
+    graphVersion: 'v27.0',
     updatedAt: '',
   },
 };

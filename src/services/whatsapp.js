@@ -13,7 +13,7 @@
 export const WHATSAPP_PROVIDER = {
   id: 'meta_cloud_api',
   label: 'WhatsApp Business Platform (API oficial da Meta)',
-  defaultGraphVersion: 'v21.0',
+  defaultGraphVersion: 'v27.0',
   webhookPlaceholderUrl: 'https://api.evaclinic.com.br/webhooks/whatsapp',
 };
 
