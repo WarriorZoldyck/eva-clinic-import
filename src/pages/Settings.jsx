@@ -18,9 +18,15 @@ import {
   Wrench,
   Sun,
   Moon,
+  Zap,
+  Plus,
+  Trash2,
+  Edit3,
+  RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { useAuth } from '../store/AuthContext';
+import { QUICK_REPLIES } from '../lib/crm/constants';
 import { formatPhoneBR } from '../lib/crm/model';
 import {
   connectionStatus,
@@ -42,12 +48,66 @@ export default function Settings() {
 
   const urlTab = searchParams.get('tab');
   const activeTab =
-    urlTab === 'conta' || urlTab === 'notificacoes' ? urlTab : 'whatsapp';
+    urlTab === 'conta' || urlTab === 'notificacoes' || urlTab === 'respostas'
+      ? urlTab
+      : 'whatsapp';
 
   const setTab = (next) => {
     const p = new URLSearchParams(searchParams);
     p.set('tab', next);
     setSearchParams(p, { replace: true });
+  };
+
+  // Mensagens Rápidas do Chat WhatsApp
+  const quickReplies = Array.isArray(state.crmSettings?.quickReplies)
+    ? state.crmSettings.quickReplies
+    : QUICK_REPLIES;
+  const [editingQrIdx, setEditingQrIdx] = useState(null);
+  const [qrShortcut, setQrShortcut] = useState('');
+  const [qrTitle, setQrTitle] = useState('');
+  const [qrText, setQrText] = useState('');
+
+  const resetQrForm = () => {
+    setEditingQrIdx(null);
+    setQrShortcut('');
+    setQrTitle('');
+    setQrText('');
+  };
+
+  const handleSaveQuickReply = (e) => {
+    e.preventDefault();
+    const rawShortcut = qrShortcut.trim().replace(/\s+/g, '');
+    if (!rawShortcut || !qrTitle.trim() || !qrText.trim()) {
+      toast('Preencha atalho, título e texto da mensagem rápida.');
+      return;
+    }
+    const normalizedShortcut = rawShortcut.startsWith('/') ? rawShortcut.toLowerCase() : `/${rawShortcut.toLowerCase()}`;
+    const item = {
+      shortcut: normalizedShortcut,
+      title: qrTitle.trim(),
+      text: qrText.trim(),
+    };
+    const nextList =
+      editingQrIdx !== null
+        ? quickReplies.map((r, i) => (i === editingQrIdx ? item : r))
+        : [...quickReplies, item];
+
+    dispatch({ type: 'CRM_SET_SETTINGS', patch: { quickReplies: nextList } });
+    toast(editingQrIdx !== null ? 'Mensagem rápida atualizada!' : 'Mensagem rápida cadastrada!');
+    resetQrForm();
+  };
+
+  const handleDeleteQuickReply = (idx) => {
+    const nextList = quickReplies.filter((_, i) => i !== idx);
+    dispatch({ type: 'CRM_SET_SETTINGS', patch: { quickReplies: nextList } });
+    if (editingQrIdx === idx) resetQrForm();
+    toast('Mensagem rápida removida.');
+  };
+
+  const handleRestoreQuickReplies = () => {
+    dispatch({ type: 'CRM_SET_SETTINGS', patch: { quickReplies: QUICK_REPLIES } });
+    resetQrForm();
+    toast('Mensagens rápidas padrão restauradas.');
   };
 
   const savedWa = state.crmSettings?.whatsapp || {};
@@ -189,6 +249,13 @@ export default function Settings() {
           onClick={() => setTab('whatsapp')}
         >
           <MessageCircle size={15} color="#25d366" /> WhatsApp (API Oficial)
+        </button>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'respostas' ? 'active' : ''}`}
+          onClick={() => setTab('respostas')}
+        >
+          <Zap size={15} /> Mensagens Rápidas ({quickReplies.length})
         </button>
         <button
           type="button"
@@ -490,7 +557,157 @@ export default function Settings() {
       )}
 
       {/* ================================================================= */}
-      {/* ABA 2: NOTIFICAÇÕES & AUTOMAÇÕES DO CRM                           */}
+      {/* ABA 2: MENSAGENS RÁPIDAS DO CHAT WHATSAPP                         */}
+      {/* ================================================================= */}
+      {activeTab === 'respostas' && (
+        <div className="col" style={{ gap: 16 }}>
+          <form className="card col" style={{ gap: 14 }} onSubmit={handleSaveQuickReply}>
+            <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+              <div>
+                <h3>{editingQrIdx !== null ? 'Editar Mensagem Rápida' : 'Cadastrar Nova Mensagem Rápida'}</h3>
+                <span className="sub">
+                  Digite o atalho com <code>/</code> no Chat WhatsApp (ou clique no ícone de raio) para disparar a mensagem pronta.
+                </span>
+              </div>
+              {editingQrIdx !== null && (
+                <button type="button" className="btn btn-xs" onClick={resetQrForm}>
+                  Cancelar edição
+                </button>
+              )}
+            </div>
+
+            <div className="grid g-2">
+              <div className="field">
+                <label>Atalho *</label>
+                <input
+                  className="input"
+                  placeholder="Ex.: /boasvindas ou /pix"
+                  value={qrShortcut}
+                  onChange={(e) => setQrShortcut(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Título *</label>
+                <input
+                  className="input"
+                  placeholder="Ex.: Boas-vindas da recepção"
+                  value={qrTitle}
+                  onChange={(e) => setQrTitle(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <div className="row between wrap" style={{ marginBottom: 4, gap: 6 }}>
+                <label style={{ marginBottom: 0 }}>Texto da mensagem *</label>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  <span className="small faint">Inserir variável:</span>
+                  {['{nome}', '{clinica}', '{endereco}'].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => setQrText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${v}`)}
+                    >
+                      + {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <textarea
+                className="textarea"
+                rows={3}
+                placeholder="Ex.: Olá, {nome}! Aqui é da {clinica}. Como posso te ajudar hoje?"
+                value={qrText}
+                onChange={(e) => setQrText(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="row between wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={handleRestoreQuickReplies}
+              >
+                <RotateCcw size={13} /> Restaurar exemplos padrão
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm">
+                <Plus size={14} /> {editingQrIdx !== null ? 'Salvar Alteração' : 'Adicionar Mensagem Rápida'}
+              </button>
+            </div>
+          </form>
+
+          <div className="card col" style={{ gap: 10 }}>
+            <div className="card-head">
+              <div>
+                <h3>Mensagens Rápidas Cadastradas ({quickReplies.length})</h3>
+                <span className="sub">Disponíveis imediatamente no Chat WhatsApp do CRM.</span>
+              </div>
+            </div>
+
+            {quickReplies.length === 0 ? (
+              <div className="empty">
+                Nenhuma mensagem rápida cadastrada. Use o formulário acima para criar a primeira.
+              </div>
+            ) : (
+              <div className="col" style={{ gap: 8 }}>
+                {quickReplies.map((qr, idx) => (
+                  <div
+                    key={`${qr.shortcut}_${idx}`}
+                    className="row between wrap"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      border: '1px solid var(--border)',
+                      background: 'var(--surface-2)',
+                      gap: 10,
+                      alignItems: 'flex-start',
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+                        <code style={{ color: '#0d9488', fontWeight: 700, fontSize: 12.5 }}>{qr.shortcut}</code>
+                        <b style={{ fontSize: 13.5 }}>{qr.title}</b>
+                      </div>
+                      <div className="small" style={{ color: 'var(--text-2)', whiteSpace: 'pre-wrap' }}>
+                        {qr.text}
+                      </div>
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => {
+                          setEditingQrIdx(idx);
+                          setQrShortcut(qr.shortcut);
+                          setQrTitle(qr.title);
+                          setQrText(qr.text);
+                        }}
+                      >
+                        <Edit3 size={12} /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-ghost"
+                        style={{ color: 'var(--danger)' }}
+                        onClick={() => handleDeleteQuickReply(idx)}
+                      >
+                        <Trash2 size={12} /> Excluir
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* ABA 3: NOTIFICAÇÕES & AUTOMAÇÕES DO CRM                           */}
       {/* ================================================================= */}
       {activeTab === 'notificacoes' && (
         <form className="card col" style={{ gap: 16 }} onSubmit={handleSaveCrmPrefs}>

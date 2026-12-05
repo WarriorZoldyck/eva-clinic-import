@@ -76,6 +76,10 @@ export function ChatThread({
   const messages = conversation?.messages || [];
   const win = serviceWindow(conversation);
   const waStatus = connectionStatus(crmSettings);
+  const quickReplies = useMemo(
+    () => (Array.isArray(crmSettings?.quickReplies) ? crmSettings.quickReplies : QUICK_REPLIES),
+    [crmSettings?.quickReplies]
+  );
 
   useEffect(() => {
     if (listRef.current) {
@@ -84,12 +88,12 @@ export function ChatThread({
   }, [conversation?.id, messages.length]);
 
   const quickFiltered = useMemo(() => {
-    if (!text.startsWith('/')) return QUICK_REPLIES;
+    if (!text.startsWith('/')) return quickReplies;
     const q = text.toLowerCase();
-    return QUICK_REPLIES.filter(
-      (r) => r.shortcut.includes(q) || r.title.toLowerCase().includes(q)
+    return quickReplies.filter(
+      (r) => r.shortcut.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)
     );
-  }, [text]);
+  }, [text, quickReplies]);
 
   const applyTemplate = (tpl) => {
     const filled = fillTemplate(tpl.text, { lead, conversation, clinicName });

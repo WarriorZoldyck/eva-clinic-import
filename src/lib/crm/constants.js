@@ -84,6 +84,7 @@ export const DEFAULT_CRM_SETTINGS = {
   soundEnabled: true,
   desktopNotifications: true,
   defaultReferralBonus: 100,
+  quickReplies: QUICK_REPLIES,
   whatsapp: {
     provider: 'meta_cloud_api',
     connected: false,

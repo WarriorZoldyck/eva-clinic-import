@@ -1,5 +1,7 @@
 import React, { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { useAuth } from "../store/AuthContext";
+import { useApp } from "../store/AppContext";
 import {
   AccountStatus,
   addInteraction,
@@ -206,13 +208,14 @@ function translateError(err: unknown): string {
 }
 
 export default function IndicaMais() {
+  const { currentUser } = useAuth();
+  const { state: evaState, dispatch: evaDispatch } = useApp();
   const [authLoading, setAuthLoading] = useState(true);
+  const [isRemoteSession, setIsRemoteSession] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [authError, setAuthError] = useState("");
-  const [recoveryMode, setRecoveryMode] = useState(false);
-  const [tab, setTab] = useState("Início");
+  const [tab, setTab] = useState("Painel admin");
   const [toast, setToast] = useState("");
   const [errorBanner, setErrorBanner] = useState("");
 
@@ -276,53 +279,142 @@ export default function IndicaMais() {
     }
   }, []);
 
+  const buildEvaProfile = useCallback((): Profile => ({
+    id: currentUser?.id || "eva_user",
+    full_name: currentUser?.name || "Equipe Eva Clinic",
+    email: currentUser?.email || "",
+    phone: "",
+    role: "admin",
+    status: "active",
+    created_at: new Date().toISOString(),
+  }), [currentUser]);
+
+  const loadEvaIntegratedData = useCallback(() => {
+    const evaLeads = Array.isArray(evaState?.leads) ? evaState.leads : [];
+    const evaPatients = Array.isArray(evaState?.patients) ? evaState.patients : [];
+
+    const stageToReferralStatus = (st: string): ReferralStatus => {
+      if (st === "ganho") return "contract_closed";
+      if (st === "orcamento") return "budget_presented";
+      if (st === "avaliacao" || st === "compareceu") return "scheduled";
+      if (st === "contato") return "contacted";
+      if (st === "perdido") return "no_return";
+      return "received";
+    };
+
+    const mappedReferrals: StaffReferral[] = evaLeads
+      .filter((l: any) => l.source === "Indicação")
+      .map((l: any) => ({
+        id: l.id,
+        referrer_id: l.referral?.referrerPatientId || "eva_ref",
+        referrer_name: l.referral?.referrerName || "Paciente Indicador",
+        referrer_phone: l.referral?.referrerPhone || "",
+        referred_name: l.name,
+        referred_phone: l.phone || "",
+        status: stageToReferralStatus(l.stage),
+        internal_response: l.notes || "",
+        contract_value: Number(l.closedValue || l.proposalValue || l.value || 0),
+        credit_amount: Number(l.referral?.bonusValue || 0),
+        created_at: l.createdAt || new Date().toISOString(),
+        updated_at: l.stageChangedAt || l.createdAt || new Date().toISOString(),
+        interactions: (l.timeline || []).map((t: any) => ({
+          id: t.id,
+          channel: "CRM",
+          note: t.text,
+          created_at: t.at,
+        })),
+      }));
+
+    const mappedLeads: StaffLead[] = evaLeads.map((l: any) => ({
+      id: l.id,
+      full_name: l.name,
+      phone: l.phone || "",
+      interest: l.interest || "Avaliação",
+      source: l.source || "WhatsApp",
+      stage: l.stage === "ganho" ? "closed" : l.stage === "orcamento" ? "budget" : l.stage === "avaliacao" ? "scheduled" : l.stage === "contato" ? "contacted" : l.stage === "perdido" ? "lost" : "new",
+      notes: l.notes || "",
+      created_at: l.createdAt || new Date().toISOString(),
+      updated_at: l.stageChangedAt || l.createdAt || new Date().toISOString(),
+      interactions: (l.timeline || []).map((t: any) => ({
+        id: t.id,
+        channel: "CRM",
+        note: t.text,
+        created_at: t.at,
+      })),
+    }));
+
+    const mappedCredits: AdminCreditLot[] = mappedReferrals
+      .filter((r) => r.status === "contract_closed" && r.credit_amount > 0)
+      .map((r) => ({
+        id: `lot_${r.id}`,
+        patient_id: r.referrer_id,
+        patient_name: r.referrer_name,
+        patient_phone: r.referrer_phone,
+        referral_id: r.id,
+        original_amount: r.credit_amount,
+        remaining_amount: r.credit_amount,
+        expires_at: new Date(Date.now() + 180 * 86400000).toISOString(),
+        status: "available",
+        created_at: r.created_at,
+      }));
+
+    const mappedProfiles: Profile[] = [
+      buildEvaProfile(),
+      ...evaPatients.slice(0, 30).map((pt: any) => ({
+        id: pt.id,
+        full_name: pt.name || "Paciente",
+        email: pt.email || "",
+        phone: pt.phone || "",
+        role: "patient" as AppRole,
+        status: "active" as AccountStatus,
+        created_at: pt.createdAt || new Date().toISOString(),
+      })),
+    ];
+
+    setStaffReferrals(mappedReferrals);
+    setLeads(mappedLeads);
+    setAdminCredits(mappedCredits);
+    setProfiles(mappedProfiles);
+  }, [evaState?.leads, evaState?.patients, buildEvaProfile]);
+
   const syncSession = useCallback(async () => {
     setAuthLoading(true);
-    setAuthError("");
     try {
       const { data } = await supabase.auth.getSession();
       if (!data.session) {
-        setProfile(null);
+        // Usuário já autenticado no Eva Clinic entra direto sem tela de login/cadastro
+        setIsRemoteSession(false);
+        setProfile(buildEvaProfile());
+        setTab("Painel admin");
+        loadEvaIntegratedData();
         return;
       }
+      setIsRemoteSession(true);
       const p = await getMyProfile();
       setProfile(p);
       setTab(p.role === "patient" ? "Início" : p.role === "admin" ? "Painel admin" : "Visão geral");
       await loadRoleData(p);
-    } catch (err) {
-      setAuthError(translateError(err));
-      setProfile(null);
+    } catch {
+      // Fallback integrado ao Eva Clinic — nunca exibe tela de login separada
+      setIsRemoteSession(false);
+      setProfile(buildEvaProfile());
+      setTab("Painel admin");
+      loadEvaIntegratedData();
     } finally {
       setAuthLoading(false);
     }
-  }, [loadRoleData]);
+  }, [loadRoleData, buildEvaProfile, loadEvaIntegratedData]);
 
   useEffect(() => {
-    let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      if (!data.session) {
-        setProfile(null);
-        setAuthLoading(false);
-        return;
-      }
-      syncSession();
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setRecoveryMode(true);
-        setAuthLoading(false);
-        return;
-      }
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
-        syncSession();
-      }
-    });
-    return () => {
-      active = false;
-      sub.subscription.unsubscribe();
-    };
+    syncSession();
   }, [syncSession]);
+
+  // Mantém o Indica+ sincronizado quando leads do CRM mudam no Eva Clinic
+  useEffect(() => {
+    if (!isRemoteSession && profile) {
+      loadEvaIntegratedData();
+    }
+  }, [isRemoteSession, profile, loadEvaIntegratedData]);
 
   useEffect(() => {
     if (!profile || profile.role !== "patient" || profile.status !== "active") return;
@@ -400,13 +492,36 @@ export default function IndicaMais() {
     const data = new FormData(e.currentTarget);
     const selectedSource = String(data.get("source") || "Instagram");
     const source = selectedSource === "Outro" ? String(data.get("otherSource") || "Outro") : selectedSource;
+    const fullName = String(data.get("name") || "").trim();
+    const phone = String(data.get("phone") || "").trim();
+    const interest = String(data.get("interest") || "").trim();
     setSubmitting(true);
     setErrorBanner("");
     try {
+      if (!isRemoteSession) {
+        evaDispatch({
+          type: "CRM_ADD_LEAD",
+          by: currentUser?.name || "Indica+",
+          lead: {
+            id: `ld_${Date.now().toString(36)}`,
+            name: fullName,
+            phone,
+            interest,
+            source,
+            stage: "novo",
+            inPipeline: true,
+            createdAt: new Date().toISOString().slice(0, 10),
+            stageChangedAt: new Date().toISOString().slice(0, 10),
+          },
+        });
+        setModal(null);
+        notify("Novo lead adicionado ao CRM.");
+        return;
+      }
       await createLead({
-        full_name: String(data.get("name") || "").trim(),
-        phone: String(data.get("phone") || "").trim(),
-        interest: String(data.get("interest") || "").trim(),
+        full_name: fullName,
+        phone,
+        interest,
         source,
       });
       setModal(null);
@@ -423,6 +538,31 @@ export default function IndicaMais() {
     setSubmitting(true);
     setErrorBanner("");
     try {
+      if (!isRemoteSession) {
+        const statusToStage: Record<string, string> = {
+          received: "novo",
+          contacted: "contato",
+          scheduled: "avaliacao",
+          budget_presented: "orcamento",
+          contract_closed: "ganho",
+          no_return: "perdido",
+        };
+        const crmPatch: Record<string, unknown> = {};
+        if (typeof patch.status === "string" && statusToStage[patch.status]) {
+          crmPatch.stage = statusToStage[patch.status];
+        }
+        if (typeof patch.contract_value === "number") {
+          crmPatch.closedValue = patch.contract_value;
+        }
+        evaDispatch({
+          type: "CRM_UPDATE_LEAD",
+          id,
+          patch: crmPatch,
+          by: currentUser?.name || "Indica+",
+        });
+        notify("Etapa atualizada no CRM e Indica+.");
+        return;
+      }
       await updateReferral(id, patch);
       notify("Etapa atualizada em tempo real.");
       if (profile) await loadRoleData(profile);
@@ -539,29 +679,13 @@ export default function IndicaMais() {
   const selectedReferral = staffReferrals.find((r) => r.id === selectedReferralId) || null;
   const selectedLead = leads.find((l) => l.id === selectedLeadId) || null;
 
-  if (authLoading) {
+  if (authLoading || !profile) {
     return (
       <div className="indica-root">
         <div className="indica-loading-screen">
           <div className="indica-spinner" />
           <p>Carregando Indica+...</p>
         </div>
-      </div>
-    );
-  }
-
-  if (recoveryMode || !profile) {
-    return (
-      <div className="indica-root">
-        <AuthScreen
-          initialRecovery={recoveryMode}
-          externalError={authError}
-          onDoneRecovery={() => {
-            setRecoveryMode(false);
-            syncSession();
-          }}
-          onSuccess={() => syncSession()}
-        />
       </div>
     );
   }
@@ -627,12 +751,18 @@ export default function IndicaMais() {
               <small>Ambiente seguro e em conformidade com a LGPD.</small>
             </div>
           </div>
-          <button className="profile" onClick={handleSignOut} disabled={submitting} title="Sair do Indica+">
+          <button
+            className="profile"
+            onClick={isRemoteSession ? handleSignOut : undefined}
+            disabled={submitting || !isRemoteSession}
+            title={isRemoteSession ? "Sair do Indica+" : "Conectado via Eva Clinic"}
+          >
             <span className="avatar">{initials(profile.full_name)}</span>
             <span>
               <strong>{profile.full_name}</strong>
               <small>
-                {role === "patient" ? "Paciente" : role === "admin" ? "Administrador" : "Equipe comercial"} · Sair
+                {role === "patient" ? "Paciente" : role === "admin" ? "Administrador" : "Equipe comercial"}
+                {isRemoteSession ? " · Sair" : " · Eva Clinic"}
               </small>
             </span>
             <b>···</b>
