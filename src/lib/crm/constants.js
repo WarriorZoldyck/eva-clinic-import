@@ -87,6 +87,13 @@ export const DEFAULT_CRM_SETTINGS = {
   whatsapp: {
     provider: 'meta_cloud_api',
     connected: false,
+    webhookVerified: false,
     displayPhone: '',
+    wabaId: '',
+    phoneNumberId: '',
+    accessToken: '',
+    verifyToken: '',
+    graphVersion: 'v21.0',
+    updatedAt: '',
   },
 };

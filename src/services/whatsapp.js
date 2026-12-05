@@ -13,13 +13,36 @@
 export const WHATSAPP_PROVIDER = {
   id: 'meta_cloud_api',
   label: 'WhatsApp Business Platform (API oficial da Meta)',
+  defaultGraphVersion: 'v21.0',
+  webhookPlaceholderUrl: 'https://api.evaclinic.com.br/webhooks/whatsapp',
 };
+
+export function generateVerifyToken() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = 'eva_wa_';
+  for (let i = 0; i < 24; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
 
 export function connectionStatus(settings) {
   const wa = settings?.whatsapp || {};
+  const missing = [];
+  if (!String(wa.wabaId || '').trim()) missing.push('WABA ID');
+  if (!String(wa.phoneNumberId || '').trim()) missing.push('Phone Number ID');
+  if (!String(wa.accessToken || '').trim()) missing.push('Access Token Permanente');
+  if (!String(wa.verifyToken || '').trim()) missing.push('Verify Token');
+
+  const configured = missing.length === 0;
   return {
-    connected: Boolean(wa.connected),
+    connected: Boolean(wa.connected && configured),
+    configured,
+    missing,
     displayPhone: wa.displayPhone || '',
+    wabaId: wa.wabaId || '',
+    phoneNumberId: wa.phoneNumberId || '',
+    webhookVerified: Boolean(wa.webhookVerified),
     providerLabel: WHATSAPP_PROVIDER.label,
   };
 }

@@ -398,6 +398,7 @@ export default function Pipeline() {
             })
           }
           onNewChat={() => setEditorInitial({ source: 'WhatsApp', stage: 'novo', inPipeline: true })}
+          onOpenSettings={() => navigate('/configuracoes?tab=whatsapp')}
         />
       )}
 

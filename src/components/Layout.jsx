@@ -34,6 +34,7 @@ import {
   HeartHandshake,
   BookOpen,
   MessageCircle,
+  Settings,
 } from 'lucide-react';
 import { BRL, todayISO } from '../lib/utils';
 
@@ -249,6 +250,16 @@ export default function Layout({ children }) {
         >
           <BookOpen size={18} />
           <span>Documentação</span>
+        </NavLink>
+
+        <NavLink
+          to="/configuracoes"
+          title={sidebarCollapsed ? 'Configurações' : undefined}
+          className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+          onClick={() => setMobileOpen(false)}
+        >
+          <Settings size={18} />
+          <span>Configurações</span>
         </NavLink>
 
         {/* Rodapé da Sidebar: Destaque IA */}

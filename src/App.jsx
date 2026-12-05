@@ -17,6 +17,7 @@ import SurgicalGuide from './pages/ScanPlanner';
 import Pipeline from './pages/Pipeline';
 import IndicaMais from './pages/IndicaMais';
 import Docs from './pages/Docs';
+import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -130,6 +131,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Docs />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/configuracoes"
+              element={
+                <ProtectedRoute>
+                  <Settings />
                 </ProtectedRoute>
               }
             />

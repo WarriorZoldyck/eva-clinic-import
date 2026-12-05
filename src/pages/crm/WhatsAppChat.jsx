@@ -368,6 +368,7 @@ export default function WhatsAppChat({
   onToggleArchive,
   onToggleSound,
   onNewChat,
+  onOpenSettings,
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all'); // all | unread | referral | ad | archived
@@ -443,9 +444,34 @@ export default function WhatsAppChat({
         {!waStatus.connected && (
           <div className="wa-connect">
             <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>
-              <b>API Oficial (Meta):</b> a conexão do número será feita em Configurações da conta. Use o sino acima para simular uma mensagem recebida.
-            </span>
+            <div>
+              <span>
+                <b>API Oficial (Meta):</b>{' '}
+                {waStatus.configured
+                  ? 'Credenciais salvas — aguardando ativação do webhook.'
+                  : 'Configure WABA ID, Phone Number ID e tokens.'}
+              </span>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  style={{
+                    display: 'block',
+                    marginTop: 4,
+                    border: 'none',
+                    background: 'none',
+                    padding: 0,
+                    color: 'inherit',
+                    fontWeight: 800,
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                    fontSize: 11.5,
+                  }}
+                  onClick={onOpenSettings}
+                >
+                  Configurar WhatsApp Oficial →
+                </button>
+              )}
+            </div>
           </div>
         )}
 

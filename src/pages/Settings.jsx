@@ -1,0 +1,644 @@
+import React, { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Settings as SettingsIcon,
+  MessageCircle,
+  Building2,
+  Bell,
+  ShieldCheck,
+  Copy,
+  Check,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Save,
+  ExternalLink,
+  AlertTriangle,
+  CheckCircle2,
+  Wrench,
+  Sun,
+  Moon,
+} from 'lucide-react';
+import { useApp } from '../store/AppContext';
+import { useAuth } from '../store/AuthContext';
+import { formatPhoneBR } from '../lib/crm/model';
+import {
+  connectionStatus,
+  generateVerifyToken,
+  WHATSAPP_PROVIDER,
+} from '../services/whatsapp';
+import {
+  desktopPermission,
+  playIncomingSound,
+  requestDesktopPermission,
+} from '../lib/crm/notify';
+import './crm/crm.css';
+
+export default function Settings() {
+  const { state, dispatch, toast, theme, setTheme } = useApp();
+  const { currentUser } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const urlTab = searchParams.get('tab');
+  const activeTab =
+    urlTab === 'conta' || urlTab === 'notificacoes' ? urlTab : 'whatsapp';
+
+  const setTab = (next) => {
+    const p = new URLSearchParams(searchParams);
+    p.set('tab', next);
+    setSearchParams(p, { replace: true });
+  };
+
+  const savedWa = state.crmSettings?.whatsapp || {};
+  const status = connectionStatus(state.crmSettings);
+
+  // Estado do formulário WhatsApp (API Oficial Meta)
+  const [displayPhone, setDisplayPhone] = useState(savedWa.displayPhone || '');
+  const [wabaId, setWabaId] = useState(savedWa.wabaId || '');
+  const [phoneNumberId, setPhoneNumberId] = useState(savedWa.phoneNumberId || '');
+  const [accessToken, setAccessToken] = useState(savedWa.accessToken || '');
+  const [verifyToken, setVerifyToken] = useState(
+    () => savedWa.verifyToken || generateVerifyToken()
+  );
+  const [graphVersion, setGraphVersion] = useState(
+    savedWa.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion
+  );
+  const [showToken, setShowToken] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
+
+  // Preferências de CRM / Notificações
+  const [autoCreateLead, setAutoCreateLead] = useState(
+    state.crmSettings?.autoCreateLeadFromChat !== false
+  );
+  const [autoAdvanceReply, setAutoAdvanceReply] = useState(
+    state.crmSettings?.autoAdvanceOnReply !== false
+  );
+  const [autoAdvanceSchedule, setAutoAdvanceSchedule] = useState(
+    state.crmSettings?.autoAdvanceOnSchedule !== false
+  );
+  const [soundEnabled, setSoundEnabled] = useState(
+    state.crmSettings?.soundEnabled !== false
+  );
+  const [desktopNotif, setDesktopNotif] = useState(
+    state.crmSettings?.desktopNotifications !== false
+  );
+  const [defaultBonus, setDefaultBonus] = useState(
+    state.crmSettings?.defaultReferralBonus ?? 100
+  );
+  const [browserPerm, setBrowserPerm] = useState(() => desktopPermission());
+
+  const copyText = async (label, value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(label);
+      toast(`${label} copiado!`);
+      setTimeout(() => setCopiedField(''), 1800);
+    } catch {
+      toast('Não foi possível copiar automaticamente.');
+    }
+  };
+
+  const handleSaveWhatsApp = (e) => {
+    e.preventDefault();
+    const cleanWaba = wabaId.replace(/\s+/g, '');
+    const cleanPhoneId = phoneNumberId.replace(/\s+/g, '');
+    const cleanToken = accessToken.trim();
+    const cleanVerify = verifyToken.trim();
+
+    if (cleanWaba && !/^\d+$/.test(cleanWaba)) {
+      toast('O WABA ID da Meta deve conter apenas números.');
+      return;
+    }
+    if (cleanPhoneId && !/^\d+$/.test(cleanPhoneId)) {
+      toast('O Phone Number ID da Meta deve conter apenas números.');
+      return;
+    }
+
+    dispatch({
+      type: 'CRM_SET_SETTINGS',
+      patch: {
+        whatsapp: {
+          ...savedWa,
+          provider: 'meta_cloud_api',
+          displayPhone: displayPhone.trim(),
+          wabaId: cleanWaba,
+          phoneNumberId: cleanPhoneId,
+          accessToken: cleanToken,
+          verifyToken: cleanVerify,
+          graphVersion: graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+    toast('Credenciais do WhatsApp (API Oficial Meta) salvas!');
+  };
+
+  const handleSaveCrmPrefs = (e) => {
+    e.preventDefault();
+    dispatch({
+      type: 'CRM_SET_SETTINGS',
+      patch: {
+        autoCreateLeadFromChat: autoCreateLead,
+        autoAdvanceOnReply: autoAdvanceReply,
+        autoAdvanceOnSchedule: autoAdvanceSchedule,
+        soundEnabled,
+        desktopNotifications: desktopNotif,
+        defaultReferralBonus: Number(String(defaultBonus).replace(',', '.')) || 100,
+      },
+    });
+    toast('Preferências de CRM e notificações salvas!');
+  };
+
+  const handleEnableBrowserNotifications = async () => {
+    const res = await requestDesktopPermission();
+    setBrowserPerm(res);
+    if (res === 'granted') {
+      toast('Notificações do navegador ativadas!');
+    } else if (res === 'denied') {
+      toast('Permissão negada no navegador. Libere nas configurações do site.');
+    }
+  };
+
+  return (
+    <div className="page" style={{ maxWidth: 1120, margin: '0 auto' }}>
+      <div className="page-head">
+        <div>
+          <h1 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <SettingsIcon size={22} color="var(--brand)" />
+            Configurações da Conta
+          </h1>
+          <p>
+            Gerencie a conexão oficial do WhatsApp Business (Meta Cloud API), automações do CRM e preferências da clínica.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => navigate('/pipeline?tab=chat')}
+        >
+          <MessageCircle size={15} color="#25d366" /> Ir para o Chat WhatsApp
+        </button>
+      </div>
+
+      {/* Abas */}
+      <div className="crm-tabs mb" style={{ marginBottom: 18 }}>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'whatsapp' ? 'active' : ''}`}
+          onClick={() => setTab('whatsapp')}
+        >
+          <MessageCircle size={15} color="#25d366" /> WhatsApp (API Oficial)
+        </button>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'notificacoes' ? 'active' : ''}`}
+          onClick={() => setTab('notificacoes')}
+        >
+          <Bell size={15} /> Notificações & CRM
+        </button>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'conta' ? 'active' : ''}`}
+          onClick={() => setTab('conta')}
+        >
+          <Building2 size={15} /> Clínica & Conta
+        </button>
+      </div>
+
+      {/* ================================================================= */}
+      {/* ABA 1: WHATSAPP (API OFICIAL DA META)                              */}
+      {/* ================================================================= */}
+      {activeTab === 'whatsapp' && (
+        <div className="col" style={{ gap: 16 }}>
+          {/* Status da Conexão */}
+          <div
+            className="card row between wrap"
+            style={{
+              padding: '16px 20px',
+              gap: 12,
+              borderColor: status.connected
+                ? 'rgba(34, 197, 94, 0.45)'
+                : status.configured
+                ? 'rgba(59, 130, 246, 0.45)'
+                : 'rgba(245, 158, 11, 0.45)',
+              background: status.connected
+                ? 'rgba(34, 197, 94, 0.08)'
+                : status.configured
+                ? 'rgba(59, 130, 246, 0.08)'
+                : 'rgba(245, 158, 11, 0.08)',
+            }}
+          >
+            <div className="row" style={{ gap: 12 }}>
+              {status.connected ? (
+                <CheckCircle2 size={22} color="#22c55e" />
+              ) : status.configured ? (
+                <ShieldCheck size={22} color="#3b82f6" />
+              ) : (
+                <AlertTriangle size={22} color="#f59e0b" />
+              )}
+              <div>
+                <b style={{ fontSize: 15 }}>
+                  {status.connected
+                    ? `Conectado à API Oficial da Meta (${status.displayPhone || status.phoneNumberId})`
+                    : status.configured
+                    ? 'Credenciais da Meta preenchidas — pronto para ativar sincronização do servidor'
+                    : 'WhatsApp Oficial ainda não configurado'}
+                </b>
+                <div className="small faint" style={{ marginTop: 2 }}>
+                  {status.connected
+                    ? 'Envio e recebimento de mensagens sincronizados em tempo real com o CRM.'
+                    : status.configured
+                    ? 'Todos os dados da sua conta Meta estão salvos. Assim que o servidor/webhook for ativado, o número sincronizará automaticamente.'
+                    : `Campos pendentes para conexão oficial: ${status.missing.join(', ')}.`}
+                </div>
+              </div>
+            </div>
+
+            <span
+              className={`badge ${
+                status.connected ? 'b-ok' : status.configured ? 'b-info' : 'b-warn'
+              }`}
+            >
+              {status.connected
+                ? 'Conectado'
+                : status.configured
+                ? 'Pronto p/ Sincronizar'
+                : 'Pendente'}
+            </span>
+          </div>
+
+          {/* Formulário do Usuário (Dados que a Clínica preenche) */}
+          <form className="card col" style={{ gap: 18 }} onSubmit={handleSaveWhatsApp}>
+            <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+              <div>
+                <h3>1. Credenciais da Conta WhatsApp Business (Meta Cloud API)</h3>
+                <span className="sub">
+                  Dados obtidos no Meta Business Suite e no painel Meta for Developers (WhatsApp → Configuração da API).
+                </span>
+              </div>
+              <button type="submit" className="btn btn-primary btn-sm" id="btn-save-wa-settings">
+                <Save size={14} /> Salvar Configurações
+              </button>
+            </div>
+
+            <div className="grid g-2">
+              <div className="field">
+                <label>Número do WhatsApp da Clínica (exibição)</label>
+                <input
+                  className="input"
+                  placeholder="(11) 99999-9999"
+                  value={displayPhone}
+                  onChange={(e) => setDisplayPhone(formatPhoneBR(e.target.value))}
+                  maxLength={15}
+                />
+                <span className="small faint">Número oficial cadastrado na sua conta do WhatsApp Business.</span>
+              </div>
+
+              <div className="field">
+                <label>Versão da Graph API (Meta)</label>
+                <select
+                  className="select"
+                  value={graphVersion}
+                  onChange={(e) => setGraphVersion(e.target.value)}
+                >
+                  <option value="v21.0">v21.0 (Recomendada)</option>
+                  <option value="v22.0">v22.0</option>
+                  <option value="v20.0">v20.0</option>
+                </select>
+                <span className="small faint">Versão da API oficial usada nas chamadas de envio.</span>
+              </div>
+
+              <div className="field">
+                <label>WABA ID (ID da Conta do WhatsApp Business) *</label>
+                <input
+                  className="input"
+                  placeholder="Ex.: 104829384756123"
+                  value={wabaId}
+                  onChange={(e) => setWabaId(e.target.value)}
+                />
+                <span className="small faint">
+                  Encontrado em Meta Business Suite → Contas do WhatsApp ou em WhatsApp → Configuração da API.
+                </span>
+              </div>
+
+              <div className="field">
+                <label>Phone Number ID (ID do Número de Telefone) *</label>
+                <input
+                  className="input"
+                  placeholder="Ex.: 109283746512345"
+                  value={phoneNumberId}
+                  onChange={(e) => setPhoneNumberId(e.target.value)}
+                />
+                <span className="small faint">
+                  ID numérico exibido logo abaixo do número selecionado em WhatsApp → Configuração da API (não é o telefone).
+                </span>
+              </div>
+
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label>Access Token Permanente (System User Token) *</label>
+                <div className="row" style={{ gap: 8 }}>
+                  <input
+                    type={showToken ? 'text' : 'password'}
+                    className="input grow"
+                    placeholder="EAAGm0PX4ZCps... (Token permanente gerado em Usuários do Sistema no Meta Business)"
+                    value={accessToken}
+                    onChange={(e) => setAccessToken(e.target.value)}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setShowToken((v) => !v)}
+                    title={showToken ? 'Ocultar token' : 'Mostrar token'}
+                  >
+                    {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                <span className="small faint">
+                  Use o token permanente de um <b>Usuário do Sistema</b> com permissões{' '}
+                  <code>whatsapp_business_messaging</code> e <code>whatsapp_business_management</code> (o token temporário de teste expira em 24h).
+                </span>
+              </div>
+            </div>
+
+            {/* Seção 2: Webhook (para o usuário colar na Meta) */}
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
+              <h4 style={{ fontSize: 13, textTransform: 'uppercase', color: 'var(--brand)', letterSpacing: '0.07em', marginBottom: 10 }}>
+                2. Webhook (Recebimento de Mensagens em Tempo Real)
+              </h4>
+              <p className="small faint" style={{ marginBottom: 12 }}>
+                No painel da Meta (<b>WhatsApp → Configuração → Webhook</b>), cole os dois valores abaixo e assine o campo <code>messages</code>.
+              </p>
+
+              <div className="grid g-2">
+                <div className="field">
+                  <label>Callback URL do Webhook (somente leitura)</label>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input
+                      className="input grow"
+                      value={WHATSAPP_PROVIDER.webhookPlaceholderUrl}
+                      readOnly
+                      style={{ opacity: 0.85 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        copyText('Callback URL', WHATSAPP_PROVIDER.webhookPlaceholderUrl)
+                      }
+                    >
+                      {copiedField === 'Callback URL' ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
+                  </div>
+                  <span className="small faint">
+                    Endereço HTTPS que receberá as mensagens da Meta quando ativarmos o servidor.
+                  </span>
+                </div>
+
+                <div className="field">
+                  <label>Verify Token (Token de Verificação) *</label>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input
+                      className="input grow"
+                      value={verifyToken}
+                      onChange={(e) => setVerifyToken(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="Gerar novo Verify Token seguro"
+                      onClick={() => setVerifyToken(generateVerifyToken())}
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      title="Copiar Verify Token"
+                      onClick={() => copyText('Verify Token', verifyToken)}
+                    >
+                      {copiedField === 'Verify Token' ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
+                  </div>
+                  <span className="small faint">
+                    Palavra-chave secreta validada pela Meta ao clicar em &ldquo;Verificar e salvar&rdquo; no Webhook.
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="row between wrap" style={{ borderTop: '1px solid var(--border)', paddingTop: 14, gap: 10 }}>
+              <a
+                href="https://developers.facebook.com/apps/"
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm btn-ghost"
+              >
+                Abrir Meta for Developers <ExternalLink size={13} />
+              </a>
+              <button type="submit" className="btn btn-primary">
+                <Save size={15} /> Salvar Credenciais do WhatsApp
+              </button>
+            </div>
+          </form>
+
+          {/* Separação clara: O que a equipe técnica configura depois */}
+          <div className="card col" style={{ gap: 12 }}>
+            <div className="row" style={{ gap: 10 }}>
+              <Wrench size={18} color="var(--brand)" />
+              <div>
+                <h3 style={{ margin: 0 }}>3. O que nossa equipe técnica vai ativar na próxima etapa (Backend)</h3>
+                <span className="sub">
+                  Estes itens ficam no servidor por segurança — o usuário da clínica não precisa configurar.
+                </span>
+              </div>
+            </div>
+
+            <div className="grid g-2">
+              <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
+                <b style={{ fontSize: 13 }}>Endpoint HTTPS do Webhook (GET + POST)</b>
+                <p className="small faint" style={{ marginTop: 4 }}>
+                  Responde ao desafio <code>hub.challenge</code> da Meta usando o <b>Verify Token</b> e recebe novas mensagens, confirmações de entrega e leitura (<code>sent / delivered / read</code>).
+                </p>
+              </div>
+              <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
+                <b style={{ fontSize: 13 }}>Assinatura X-Hub-Signature-256 & App Secret</b>
+                <p className="small faint" style={{ marginTop: 4 }}>
+                  Validação criptográfica no servidor com o <b>App Secret</b> da Meta para garantir que todo evento recebido veio realmente do WhatsApp oficial.
+                </p>
+              </div>
+              <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
+                <b style={{ fontSize: 13 }}>Cofre seguro do Access Token & Proxy de Envio</b>
+                <p className="small faint" style={{ marginTop: 4 }}>
+                  Armazenamento criptografado do token no backend para disparar mensagens na Graph API sem nunca expor credenciais no navegador.
+                </p>
+              </div>
+              <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
+                <b style={{ fontSize: 13 }}>Sincronização de Templates (Fora da janela de 24h)</b>
+                <p className="small faint" style={{ marginTop: 4 }}>
+                  Carregamento automático dos modelos aprovados na sua WABA para iniciar conversas ou retomar leads após 24h sem resposta.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* ABA 2: NOTIFICAÇÕES & AUTOMAÇÕES DO CRM                           */}
+      {/* ================================================================= */}
+      {activeTab === 'notificacoes' && (
+        <form className="card col" style={{ gap: 16 }} onSubmit={handleSaveCrmPrefs}>
+          <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+            <div>
+              <h3>Notificações de Mensagens & Automações do Funil</h3>
+              <span className="sub">
+                Defina como o CRM reage quando chega uma nova mensagem ou quando você agenda um lead.
+              </span>
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm">
+              <Save size={14} /> Salvar Preferências
+            </button>
+          </div>
+
+          <div className="col" style={{ gap: 12 }}>
+            <label className="crm-switch">
+              <input
+                type="checkbox"
+                checked={autoCreateLead}
+                onChange={(e) => setAutoCreateLead(e.target.checked)}
+              />
+              <span>Criar lead automaticamente em &ldquo;Novo lead&rdquo; quando chegar mensagem de número desconhecido</span>
+            </label>
+
+            <label className="crm-switch">
+              <input
+                type="checkbox"
+                checked={autoAdvanceReply}
+                onChange={(e) => setAutoAdvanceReply(e.target.checked)}
+              />
+              <span>Mover automaticamente de &ldquo;Novo lead&rdquo; para &ldquo;Em atendimento&rdquo; ao enviar a primeira resposta</span>
+            </label>
+
+            <label className="crm-switch">
+              <input
+                type="checkbox"
+                checked={autoAdvanceSchedule}
+                onChange={(e) => setAutoAdvanceSchedule(e.target.checked)}
+              />
+              <span>Mover automaticamente para &ldquo;Avaliação agendada&rdquo; ao agendar consulta pelo card do lead</span>
+            </label>
+
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }} className="col">
+              <div className="row between wrap" style={{ gap: 10 }}>
+                <label className="crm-switch">
+                  <input
+                    type="checkbox"
+                    checked={soundEnabled}
+                    onChange={(e) => setSoundEnabled(e.target.checked)}
+                  />
+                  <span>Tocar alerta sonoro ao receber nova mensagem no WhatsApp</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => playIncomingSound()}
+                >
+                  Testar som
+                </button>
+              </div>
+
+              <div className="row between wrap" style={{ gap: 10, marginTop: 10 }}>
+                <label className="crm-switch">
+                  <input
+                    type="checkbox"
+                    checked={desktopNotif}
+                    onChange={(e) => setDesktopNotif(e.target.checked)}
+                  />
+                  <span>Exibir notificação do navegador mesmo em outra aba</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={handleEnableBrowserNotifications}
+                >
+                  {browserPerm === 'granted'
+                    ? 'Permissão ativa ✓'
+                    : browserPerm === 'denied'
+                    ? 'Bloqueado no navegador'
+                    : 'Ativar permissão do navegador'}
+                </button>
+              </div>
+            </div>
+
+            <div className="field" style={{ maxWidth: 260, marginTop: 6 }}>
+              <label>Bônus padrão de indicação — Indica+ (R$)</label>
+              <input
+                className="input"
+                inputMode="decimal"
+                value={defaultBonus}
+                onChange={(e) => setDefaultBonus(e.target.value)}
+              />
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ================================================================= */}
+      {/* ABA 3: CLÍNICA & CONTA                                            */}
+      {/* ================================================================= */}
+      {activeTab === 'conta' && (
+        <div className="card col" style={{ gap: 16 }}>
+          <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+            <div>
+              <h3>Dados da Clínica & Aparência</h3>
+              <span className="sub">Informações da conta conectada e acesso rápido à estrutura da clínica.</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              Tema {theme === 'dark' ? 'Claro' : 'Escuro'}
+            </button>
+          </div>
+
+          <div className="grid g-2">
+            <div className="card" style={{ padding: 14, background: 'var(--surface-2)' }}>
+              <span className="small faint">Clínica</span>
+              <div style={{ fontWeight: 700, marginTop: 2 }}>{state.clinicName || currentUser?.clinicName || 'Eva Clinic'}</div>
+            </div>
+            <div className="card" style={{ padding: 14, background: 'var(--surface-2)' }}>
+              <span className="small faint">Responsável</span>
+              <div style={{ fontWeight: 700, marginTop: 2 }}>
+                {currentUser?.name || 'Dr(a). Responsável'} {currentUser?.cro ? `· ${currentUser.cro}` : ''}
+              </div>
+            </div>
+            <div className="card" style={{ padding: 14, background: 'var(--surface-2)' }}>
+              <span className="small faint">Estrutura operacional</span>
+              <div style={{ fontWeight: 700, marginTop: 2 }}>
+                {(state.clinics || []).length} unidade(s) · {(state.chairs || []).length} cadeira(s) ·{' '}
+                {(state.professionals || []).length} dentista(s)
+              </div>
+            </div>
+            <div className="card" style={{ padding: 14, background: 'var(--surface-2)' }}>
+              <span className="small faint">E-mail de acesso</span>
+              <div style={{ fontWeight: 700, marginTop: 2 }}>{currentUser?.email || '—'}</div>
+            </div>
+          </div>
+
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-sm" onClick={() => navigate('/agenda')}>
+              Gerenciar Clínicas, Cadeiras e Equipe na Agenda
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => navigate('/docs')}>
+              Abrir Documentação do Sistema
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
