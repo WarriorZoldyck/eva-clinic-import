@@ -18,6 +18,13 @@ import Pipeline from './pages/Pipeline';
 import IndicaMais from './pages/IndicaMais';
 import Docs from './pages/Docs';
 import Settings from './pages/Settings';
+import Landing from './pages/landing/Landing';
+
+function HomeRoute() {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) return <Landing />;
+  return <Layout><Dashboard /></Layout>;
+}
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated } = useAuth();
@@ -38,14 +45,7 @@ export default function App() {
             <Route path="/cadastro" element={<Register />} />
 
             {/* Rotas Protegidas do Sistema */}
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Dashboard />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="/" element={<HomeRoute />} />
             <Route
               path="/agenda"
               element={
