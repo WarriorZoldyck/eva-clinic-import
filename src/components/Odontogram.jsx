@@ -611,7 +611,7 @@ function OdontoToothColumn({
 // ODONTOGRAMA PRINCIPAL PROFISSIONAL
 // ============================================================================
 export default function Odontogram({ patientId, onOpen3D }) {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch, toast, catalogProcedures } = useApp();
   const navigate = useNavigate();
 
   const [dentition, setDentition] = useState('permanent'); // 'permanent' | 'deciduous'
@@ -642,10 +642,13 @@ export default function Odontogram({ patientId, onOpen3D }) {
 
   const archSet = dentition === 'permanent' ? PERMANENT : DECIDUOUS;
 
-  // Catálogo unificado de procedimentos (padrão + personalizados criados pela clínica)
+  // Catálogo unificado de procedimentos (Contexto Eva OS ativo + personalizados + padrão)
   const allProcedures = useMemo(() => {
-    return [...PROCEDURES, ...customProcedures];
-  }, [customProcedures]);
+    const base = Array.isArray(catalogProcedures) && catalogProcedures.length > 0 ? catalogProcedures : PROCEDURES;
+    const seen = new Set(base.map((p) => p.id));
+    const legacyExtra = customProcedures.filter((p) => !seen.has(p.id));
+    return [...legacyExtra, ...base];
+  }, [catalogProcedures, customProcedures]);
 
   // Procedimentos filtrados pela especialidade ativa e busca
   const filteredProcedures = useMemo(() => {
@@ -730,15 +733,16 @@ export default function Odontogram({ patientId, onOpen3D }) {
     const procId = procIdToUse || selectedProcedureId;
     if (!procId) return;
 
+    const proc = allProcedures.find((p) => p.id === procId);
     dispatch({
       type: 'ADD_TO_PLAN',
       patientId: patient.id,
       procedureId: procId,
+      procedure: proc,
       tooth: selectedTooth,
       faces: selectedFaces,
     });
 
-    const proc = allProcedures.find((p) => p.id === procId);
     toast(`Procedimento "${proc?.name}" adicionado ao plano de tratamento do paciente!`);
   };
 
@@ -765,7 +769,14 @@ export default function Odontogram({ patientId, onOpen3D }) {
     setCustomProcedures(updated);
     try {
       localStorage.setItem('eva_custom_procedures', JSON.stringify(updated));
-    } catch { }
+    } catch { /* ignore */ }
+
+    dispatch({
+      type: 'PRICING_SET_CONFIG',
+      patch: {
+        customProcedures: [{ ...newProc, source: 'custom' }, ...(state.pricingConfig?.customProcedures || [])],
+      },
+    });
 
     setSelectedProcedureId(newProc.id);
     setSelectedSpecialty(newProcSpecialty);

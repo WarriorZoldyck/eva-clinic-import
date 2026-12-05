@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, useCallback } from 'react';
 import { createSeed } from '../lib/seed';
 import { addDays, todayISO, uid } from '../lib/utils';
-import { procById, CONDITIONS } from '../lib/dental';
+import { procById, CONDITIONS, PROCEDURES } from '../lib/dental';
 import { useAuth } from './AuthContext';
 import { fetchCloudClinicData, queueCloudSync } from '../lib/clinicSync';
 import { ensureAgendaState, mergeCloudWithLocalAgenda, normalizeAppointment } from '../lib/agenda/model';
@@ -9,9 +9,55 @@ import { agendaReducer } from '../lib/agenda/reducer';
 import { crmReducer } from '../lib/crm/reducer';
 import { ensureCrmState, pickCrmState } from '../lib/crm/model';
 
-// Garante as estruturas da Agenda (v3) e do CRM (leads + chat) em qualquer estado carregado.
+// Constrói o catálogo ativo de tratamentos/procedimentos combinando:
+// 1) Contexto ativo de precificação puxado do Eva OS (se selecionado)
+// 2) Procedimentos personalizados cadastrados na clínica
+// 3) Tabela padrão (quando mergeWithDefault !== false ou nenhum contexto Eva OS ativo)
+export function getCatalogProcedures(state) {
+  const cfg = state?.pricingConfig || {};
+  const custom = Array.isArray(cfg.customProcedures) ? cfg.customProcedures : [];
+  const overrides = cfg.priceOverrides || {};
+  const activeCtx = (cfg.evaContexts || []).find((c) => c.id === cfg.activeContextId);
+
+  let base = [];
+  if (activeCtx && Array.isArray(activeCtx.items) && activeCtx.items.length > 0) {
+    base = [...activeCtx.items];
+    if (cfg.mergeWithDefault !== false) {
+      const existingNames = new Set(base.map((p) => p.name.toLowerCase()));
+      PROCEDURES.forEach((p) => {
+        if (!existingNames.has(p.name.toLowerCase())) base.push(p);
+      });
+    }
+  } else {
+    base = [...PROCEDURES];
+  }
+
+  return [...custom, ...base].map((p) =>
+    overrides[p.id] !== undefined ? { ...p, price: Number(overrides[p.id]) || 0 } : p
+  );
+}
+
+// Garante as estruturas da Agenda (v3), CRM e Precificação Eva OS em qualquer estado carregado.
 function ensureState(s) {
-  return ensureCrmState(ensureAgendaState(s));
+  const next = ensureCrmState(ensureAgendaState(s));
+  if (!next) return next;
+  if (!next.pricingConfig) {
+    return {
+      ...next,
+      pricingConfig: {
+        activeContextId: null,
+        activeContextName: '',
+        mergeWithDefault: true,
+        lastSyncedAt: null,
+        evaContexts: [],
+        customProcedures: [],
+        priceOverrides: {},
+        customContextTable: '',
+        customItemTable: '',
+      },
+    };
+  }
+  return next;
 }
 
 const AppCtx = globalThis.__EVA_APP_CTX__ || (globalThis.__EVA_APP_CTX__ = createContext(null));
@@ -150,7 +196,8 @@ function reducer(state, a) {
 
     case 'ADD_TO_PLAN': {
       let plan = state.plans.find((p) => p.patientId === a.patientId && p.status === 'rascunho');
-      const proc = procById(a.procedureId);
+      const catalog = getCatalogProcedures(state);
+      const proc = procById(a.procedureId, catalog) || a.procedure || { id: a.procedureId, name: 'Procedimento', price: 0 };
       const newItem = { id: uid('it'), procedureId: proc.id, name: proc.name, tooth: a.tooth ?? null, faces: a.faces || [], price: proc.price, status: 'pendente', doneAt: null };
       let plans;
       if (plan) {
@@ -212,7 +259,7 @@ function reducer(state, a) {
       const plan = state.plans.find((p) => p.id === a.planId);
       const it = plan?.items?.find((i) => i.id === a.itemId);
       if (!it) return state;
-      const proc = procById(it.procedureId);
+      const proc = procById(it.procedureId, getCatalogProcedures(state));
       const today = todayISO();
       const items = plan.items.map((i) => (i.id === it.id ? { ...i, status: 'realizado', doneAt: today } : i));
       const allDone = items.every((i) => i.status === 'realizado');
@@ -282,6 +329,15 @@ function reducer(state, a) {
       };
     }
 
+    case 'PRICING_SET_CONFIG':
+      return {
+        ...state,
+        pricingConfig: {
+          ...(state.pricingConfig || {}),
+          ...a.patch,
+        },
+      };
+
     case 'SAVE_SURGICAL_GUIDE': {
       const list = state.surgicalGuides || [];
       const existing = list.find((g) => g.patientId === a.guide.patientId && g.toothNumber === a.guide.toothNumber);
@@ -323,7 +379,11 @@ export function AppProvider({ children }) {
     // 2. Consulta a nuvem central (evaOsSupabase) para sincronizar dados reais entre qualquer máquina
     fetchCloudClinicData(currentUser.id, currentUser).then((cloudData) => {
       if (cloudData && !isDemoSeedData(cloudData)) {
-        const merged = ensureState({ ...mergeCloudWithLocalAgenda(cloudData, local), ...pickCrmState(local) });
+        const merged = ensureState({
+          ...mergeCloudWithLocalAgenda(cloudData, local),
+          ...pickCrmState(local),
+          ...(local?.pricingConfig ? { pricingConfig: local.pricingConfig } : {}),
+        });
         dispatch({ type: 'SET_STATE', payload: merged });
         // Atualiza o cache local desta máquina
         try {
@@ -364,13 +424,16 @@ export function AppProvider({ children }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
 
+  const catalogProcedures = useMemo(() => getCatalogProcedures(state), [state]);
+
   const helpers = useMemo(
     () => ({
       patient: (id) => state.patients.find((p) => p.id === id),
       professional: (id) => state.professionals.find((p) => p.id === id) || state.professionals[0],
       planTotal,
+      catalogProcedures,
     }),
-    [state.patients, state.professionals]
+    [state.patients, state.professionals, catalogProcedures]
   );
 
   const value = useMemo(

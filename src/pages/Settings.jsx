@@ -23,11 +23,17 @@ import {
   Trash2,
   Edit3,
   RotateCcw,
+  Layers,
+  DollarSign,
+  Search,
 } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { useAuth } from '../store/AuthContext';
 import { QUICK_REPLIES } from '../lib/crm/constants';
+import { SPECIALTIES } from '../lib/dental';
+import { BRL, uid } from '../lib/utils';
 import { formatPhoneBR } from '../lib/crm/model';
+import EvaOsPricingModal from '../components/EvaOsPricingModal';
 import {
   connectionStatus,
   generateVerifyToken,
@@ -41,14 +47,17 @@ import {
 import './crm/crm.css';
 
 export default function Settings() {
-  const { state, dispatch, toast, theme, setTheme } = useApp();
+  const { state, dispatch, toast, theme, setTheme, catalogProcedures } = useApp();
   const { currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const urlTab = searchParams.get('tab');
   const activeTab =
-    urlTab === 'conta' || urlTab === 'notificacoes' || urlTab === 'respostas'
+    urlTab === 'conta' ||
+    urlTab === 'notificacoes' ||
+    urlTab === 'respostas' ||
+    urlTab === 'tratamentos'
       ? urlTab
       : 'whatsapp';
 
@@ -57,6 +66,72 @@ export default function Settings() {
     p.set('tab', next);
     setSearchParams(p, { replace: true });
   };
+
+  // Tratamentos & Precificação (Eva OS + Personalizados)
+  const pricingCfg = state.pricingConfig || {};
+  const [pricingModalOpen, setPricingModalOpen] = useState(false);
+  const [procQuery, setProcQuery] = useState('');
+  const [procSpecialty, setProcSpecialty] = useState('Todas');
+  const [newProcName, setNewProcName] = useState('');
+  const [newProcCategory, setNewProcCategory] = useState('Dentística');
+  const [newProcPrice, setNewProcPrice] = useState('');
+  const [newProcDuration, setNewProcDuration] = useState('45');
+
+  const handleAddCustomProcedure = (e) => {
+    e.preventDefault();
+    if (!newProcName.trim()) return;
+    const price = Number(String(newProcPrice || '').replace(',', '.')) || 0;
+    const duration = Number(newProcDuration) || 40;
+    const item = {
+      id: uid('p_custom'),
+      name: newProcName.trim(),
+      category: newProcCategory,
+      price,
+      duration,
+      tooth: true,
+      condition: 'tratamento',
+      source: 'custom',
+    };
+    dispatch({
+      type: 'PRICING_SET_CONFIG',
+      patch: {
+        customProcedures: [item, ...(pricingCfg.customProcedures || [])],
+      },
+    });
+    setNewProcName('');
+    setNewProcPrice('');
+    toast(`Tratamento "${item.name}" cadastrado e disponível no Odontograma!`);
+  };
+
+  const handleOverridePrice = (procId, rawVal) => {
+    const val = Number(String(rawVal || '').replace(',', '.'));
+    if (!Number.isFinite(val) || val < 0) return;
+    dispatch({
+      type: 'PRICING_SET_CONFIG',
+      patch: {
+        priceOverrides: { ...(pricingCfg.priceOverrides || {}), [procId]: val },
+      },
+    });
+  };
+
+  const handleDeleteCustomProcedure = (procId) => {
+    dispatch({
+      type: 'PRICING_SET_CONFIG',
+      patch: {
+        customProcedures: (pricingCfg.customProcedures || []).filter((p) => p.id !== procId),
+      },
+    });
+    toast('Tratamento personalizado removido.');
+  };
+
+  const filteredCatalog = catalogProcedures.filter((p) => {
+    const matchSpec = procSpecialty === 'Todas' || p.category === procSpecialty;
+    const matchQ =
+      !procQuery.trim() ||
+      p.name.toLowerCase().includes(procQuery.toLowerCase()) ||
+      (p.category || '').toLowerCase().includes(procQuery.toLowerCase());
+    return matchSpec && matchQ;
+  });
 
   // Mensagens Rápidas do Chat WhatsApp
   const quickReplies = Array.isArray(state.crmSettings?.quickReplies)
@@ -256,6 +331,13 @@ export default function Settings() {
           onClick={() => setTab('respostas')}
         >
           <Zap size={15} /> Mensagens Rápidas ({quickReplies.length})
+        </button>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'tratamentos' ? 'active' : ''}`}
+          onClick={() => setTab('tratamentos')}
+        >
+          <DollarSign size={15} /> Tratamentos & Precificação ({catalogProcedures.length})
         </button>
         <button
           type="button"
@@ -707,7 +789,217 @@ export default function Settings() {
       )}
 
       {/* ================================================================= */}
-      {/* ABA 3: NOTIFICAÇÕES & AUTOMAÇÕES DO CRM                           */}
+      {/* ABA 3: TRATAMENTOS & PRECIFICAÇÃO (EVA OS + TABELA DA CLÍNICA)    */}
+      {/* ================================================================= */}
+      {activeTab === 'tratamentos' && (
+        <div className="col" style={{ gap: 16 }}>
+          {/* Card de Sincronização com Contextos do Eva OS */}
+          <div
+            className="card row between wrap"
+            style={{
+              padding: '16px 20px',
+              gap: 12,
+              borderColor: pricingCfg.activeContextName
+                ? 'rgba(20, 184, 166, 0.45)'
+                : 'rgba(59, 130, 246, 0.4)',
+              background: pricingCfg.activeContextName
+                ? 'rgba(20, 184, 166, 0.08)'
+                : 'rgba(59, 130, 246, 0.07)',
+            }}
+          >
+            <div className="row" style={{ gap: 12 }}>
+              <Layers size={22} color={pricingCfg.activeContextName ? '#0d9488' : '#3b82f6'} />
+              <div>
+                <b style={{ fontSize: 15 }}>
+                  {pricingCfg.activeContextName
+                    ? `Precificação sincronizada do Eva OS: ${pricingCfg.activeContextName}`
+                    : 'Puxar Precificação do Eva OS (múltiplos contextos)'}
+                </b>
+                <div className="small faint" style={{ marginTop: 2 }}>
+                  {pricingCfg.lastSyncedAt
+                    ? `Última sincronização: ${new Date(pricingCfg.lastSyncedAt).toLocaleString('pt-BR')} · Valores refletidos automaticamente no Odontograma e em Planos & Orçamentos.`
+                    : 'Escolha de qual contexto de precificação da sua conta Eva OS deseja importar os valores dos tratamentos.'}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setPricingModalOpen(true)}
+            >
+              <RefreshCw size={14} />{' '}
+              {pricingCfg.activeContextName ? 'Trocar / Sincronizar Contexto' : 'Escolher Contexto Eva OS'}
+            </button>
+          </div>
+
+          {/* Cadastro de Tratamento Personalizado */}
+          <form className="card col" style={{ gap: 12 }} onSubmit={handleAddCustomProcedure}>
+            <div className="card-head" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
+              <div>
+                <h3>Cadastrar Tratamento / Procedimento</h3>
+                <span className="sub">Adicione procedimentos próprios da clínica além da tabela puxada do Eva OS.</span>
+              </div>
+            </div>
+            <div className="grid g-4">
+              <div className="field" style={{ gridColumn: 'span 2' }}>
+                <label>Nome do Tratamento *</label>
+                <input
+                  className="input"
+                  placeholder="Ex.: Faceta em Resina Composta (por dente)"
+                  value={newProcName}
+                  onChange={(e) => setNewProcName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label>Especialidade</label>
+                <select
+                  className="select"
+                  value={newProcCategory}
+                  onChange={(e) => setNewProcCategory(e.target.value)}
+                >
+                  {SPECIALTIES.filter((s) => s !== 'Todas').map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Valor (R$) *</label>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={newProcPrice}
+                  onChange={(e) => setNewProcPrice(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div className="row between wrap" style={{ gap: 10 }}>
+              <div className="field" style={{ maxWidth: 160 }}>
+                <label>Duração média (min)</label>
+                <input
+                  type="number"
+                  min={10}
+                  step={5}
+                  className="input"
+                  value={newProcDuration}
+                  onChange={(e) => setNewProcDuration(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-end' }}>
+                <Plus size={14} /> Adicionar Tratamento
+              </button>
+            </div>
+          </form>
+
+          {/* Tabela de Tratamentos & Preços Ativos */}
+          <div className="card col" style={{ gap: 12 }}>
+            <div className="row between wrap" style={{ gap: 10 }}>
+              <div className="search" style={{ maxWidth: 340, flex: 1 }}>
+                <Search size={15} />
+                <input
+                  placeholder="Buscar tratamento ou especialidade..."
+                  value={procQuery}
+                  onChange={(e) => setProcQuery(e.target.value)}
+                />
+              </div>
+              <select
+                className="select"
+                style={{ width: 190 }}
+                value={procSpecialty}
+                onChange={(e) => setProcSpecialty(e.target.value)}
+              >
+                {SPECIALTIES.map((sp) => (
+                  <option key={sp} value={sp}>
+                    {sp}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Tratamento / Procedimento</th>
+                    <th>Especialidade</th>
+                    <th>Origem</th>
+                    <th>Duração</th>
+                    <th>Valor Ativo (R$)</th>
+                    <th style={{ textAlign: 'right' }}>Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCatalog.map((proc) => (
+                    <tr key={proc.id}>
+                      <td>
+                        <b>{proc.name}</b>
+                      </td>
+                      <td>{proc.category || 'Clínica Geral'}</td>
+                      <td>
+                        <span
+                          className={`badge small ${
+                            proc.source === 'eva_os'
+                              ? 'b-brand'
+                              : proc.source === 'custom'
+                              ? 'b-violet'
+                              : 'b-info'
+                          }`}
+                        >
+                          {proc.source === 'eva_os'
+                            ? `Eva OS`
+                            : proc.source === 'custom'
+                            ? 'Personalizado'
+                            : 'Padrão'}
+                        </span>
+                      </td>
+                      <td className="small faint">{proc.duration || 40} min</td>
+                      <td style={{ width: 150 }}>
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          className="input"
+                          style={{ padding: '4px 8px', fontWeight: 700 }}
+                          defaultValue={proc.price}
+                          key={`${proc.id}_${proc.price}`}
+                          onBlur={(e) => {
+                            if (Number(e.target.value) !== Number(proc.price)) {
+                              handleOverridePrice(proc.id, e.target.value);
+                              toast(`Valor de "${proc.name}" atualizado para ${BRL(Number(e.target.value) || 0)}.`);
+                            }
+                          }}
+                        />
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {proc.source === 'custom' ? (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-ghost"
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => handleDeleteCustomProcedure(proc.id)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        ) : (
+                          <span className="small faint">Editável</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* ABA 4: NOTIFICAÇÕES & AUTOMAÇÕES DO CRM                           */}
       {/* ================================================================= */}
       {activeTab === 'notificacoes' && (
         <form className="card col" style={{ gap: 16 }} onSubmit={handleSaveCrmPrefs}>
@@ -860,6 +1152,7 @@ export default function Settings() {
           </div>
         </div>
       )}
+      {pricingModalOpen && <EvaOsPricingModal onClose={() => setPricingModalOpen(false)} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { BRL, fmtDate } from '../lib/utils';
 import { PLAN_STATUS } from '../lib/dental';
+import EvaOsPricingModal from '../components/EvaOsPricingModal';
 import {
   FileSpreadsheet,
   CheckCircle,
@@ -13,14 +14,18 @@ import {
   ChevronRight,
   Printer,
   Sparkles,
+  Layers,
+  RefreshCw,
 } from 'lucide-react';
 
 export default function TreatmentPlans() {
-  const { state, dispatch, toast } = useApp();
+  const { state, dispatch, toast, catalogProcedures } = useApp();
   const navigate = useNavigate();
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [profFilter, setProfFilter] = useState('all');
+  const [pricingModalOpen, setPricingModalOpen] = useState(false);
+  const pricingCfg = state.pricingConfig || {};
 
   const filteredPlans = useMemo(() => {
     return state.plans.filter((p) => {
@@ -60,6 +65,63 @@ export default function TreatmentPlans() {
             Acompanhe o funil de orçamentos desde a avaliação clínica até a conclusão dos procedimentos.
           </p>
         </div>
+        <div className="actions row wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => navigate('/configuracoes?tab=tratamentos')}
+          >
+            Tabela ({catalogProcedures.length})
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setPricingModalOpen(true)}
+            id="btn-open-eva-pricing-modal"
+          >
+            <RefreshCw size={14} />{' '}
+            {pricingCfg.activeContextName
+              ? `Eva OS: ${pricingCfg.activeContextName}`
+              : 'Puxar Precificação Eva OS'}
+          </button>
+        </div>
+      </div>
+
+      {/* Banner de contexto de precificação Eva OS */}
+      <div
+        className="card row between wrap mb"
+        style={{
+          padding: '12px 18px',
+          gap: 12,
+          borderColor: pricingCfg.activeContextName
+            ? 'rgba(20, 184, 166, 0.4)'
+            : 'rgba(59, 130, 246, 0.35)',
+          background: pricingCfg.activeContextName
+            ? 'rgba(20, 184, 166, 0.08)'
+            : 'rgba(59, 130, 246, 0.06)',
+        }}
+      >
+        <div className="row" style={{ gap: 10 }}>
+          <Layers size={18} color={pricingCfg.activeContextName ? '#0d9488' : '#3b82f6'} />
+          <div className="small">
+            {pricingCfg.activeContextName ? (
+              <>
+                <b>Contexto de Precificação Ativo (Eva OS):</b> {pricingCfg.activeContextName} — todos os valores refletem automaticamente no <b>Odontograma</b> e nos novos <b>Orçamentos</b>.
+              </>
+            ) : (
+              <>
+                <b>Precificação do Eva OS:</b> escolha de qual contexto de precificação da sua conta Eva OS deseja puxar os valores de tratamentos.
+              </>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="btn btn-xs btn-primary"
+          onClick={() => setPricingModalOpen(true)}
+        >
+          {pricingCfg.activeContextName ? 'Trocar / Sincronizar Contexto' : 'Escolher Contexto Eva OS'}
+        </button>
       </div>
 
       {/* Cards de Resumo do Funil */}
@@ -233,6 +295,7 @@ export default function TreatmentPlans() {
           );
         })}
       </div>
+      {pricingModalOpen && <EvaOsPricingModal onClose={() => setPricingModalOpen(false)} />}
     </div>
   );
 }
