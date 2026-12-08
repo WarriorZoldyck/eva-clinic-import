@@ -256,7 +256,9 @@ export default function Register() {
   return (
     <div
       style={{
+        height: '100%',
         minHeight: '100vh',
+        overflowY: 'auto',
         display: 'grid',
         placeItems: 'center',
         padding: '32px 20px',
