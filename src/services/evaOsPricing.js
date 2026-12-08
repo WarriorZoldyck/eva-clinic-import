@@ -255,14 +255,13 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
         });
 
         procList.forEach((row, idx) => {
-          const ctxId =
-            pickStr(row, ['company_id', 'workspace_id', 'context_id', 'pricing_context_id']) ||
-            (companyList[0]?.id ? String(companyList[0].id) : 'eva_default');
+          const explicitCtxId = pickStr(row, ['company_id', 'workspace_id', 'context_id', 'pricing_context_id']);
+          const ctxId = explicitCtxId || 'eva_user_pricing';
           if (!ctxMap.has(ctxId)) {
             ctxMap.set(ctxId, {
               id: ctxId,
-              name: 'Precificação Eva OS',
-              description: 'Sincronizado automaticamente do Eva OS pelo seu e-mail',
+              name: explicitCtxId ? 'Precificação Eva OS' : 'Tabela de Precificação Eva OS (Conta)',
+              description: 'Procedimentos precificados vinculados diretamente à sua conta Eva OS',
               sourceTable: 'pricing_procedures',
               updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
               items: [],
