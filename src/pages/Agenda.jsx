@@ -334,6 +334,10 @@ export default function Agenda() {
         }}
         actor={effectiveActor}
         onActorChange={(nextActor) => {
+          if (currentUser?.isTeamMember && currentUser?.agendaRole !== 'admin' && nextActor.role === 'admin') {
+            toast('Apenas o gestor/administrador da clínica pode acessar o perfil Clínica (Admin).');
+            return;
+          }
           setActor(nextActor);
           setHiddenDentists([]);
         }}

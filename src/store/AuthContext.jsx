@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase, clinicSupabase, evaOsSupabase, checkEvaSubscriber, loginWithEvaOS } from '../lib/supabase';
-import { acceptStaffInvite, lookupStaffInvite, parseAgendaRole } from '../lib/staffInvites';
+import { acceptStaffInvite, lookupStaffInvite, parseAgendaRole, defaultPermissionsForRole } from '../lib/staffInvites';
 
 const AUTH_STORAGE_KEY = 'eva_clinic_auth_v1';
 const ACCOUNTS_STORAGE_KEY = 'eva_clinic_accounts_v1';
@@ -201,11 +201,17 @@ export function AuthProvider({ children }) {
         }
         if (clinicRow.password_hash === passClean) {
           const isTeamMember = Boolean(clinicRow.eva_user_id && clinicRow.eva_user_id !== clinicRow.id);
+          const agendaRole = isTeamMember ? parseAgendaRole(clinicRow.role) : 'admin';
+          const cachedLocal = accounts.find((a) => a.email?.toLowerCase() === clinicRow.email?.toLowerCase());
+          const permissions = isTeamMember
+            ? cachedLocal?.permissions || defaultPermissionsForRole(agendaRole)
+            : null;
           const u = {
             id: clinicRow.id,
             clinicOwnerId: isTeamMember ? clinicRow.eva_user_id : clinicRow.id,
             isTeamMember,
-            agendaRole: isTeamMember ? parseAgendaRole(clinicRow.role) : 'admin',
+            agendaRole,
+            ...(permissions ? { permissions } : {}),
             email: clinicRow.email,
             name: clinicRow.name,
             username: clinicRow.email.split('@')[0],

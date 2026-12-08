@@ -26,10 +26,29 @@ function HomeRoute() {
   return <Layout><Dashboard /></Layout>;
 }
 
-function ProtectedRoute({ children }) {
-  const { isAuthenticated } = useAuth();
+function ProtectedRoute({ children, perm }) {
+  const { isAuthenticated, currentUser } = useAuth();
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+  if (
+    perm &&
+    currentUser?.isTeamMember &&
+    currentUser?.permissions &&
+    currentUser.permissions[perm] === false
+  ) {
+    return (
+      <Layout>
+        <div className="page" style={{ maxWidth: 560, margin: '48px auto', textAlign: 'center' }}>
+          <div className="card col" style={{ padding: 28, gap: 10 }}>
+            <h2 style={{ margin: 0 }}>Acesso restrito pelo gestor</h2>
+            <p className="small faint">
+              Seu perfil ({currentUser.role}) não possui permissão para acessar este módulo. Solicite a liberação ao administrador da clínica em Agenda → Equipe & Recepção.
+            </p>
+          </div>
+        </div>
+      </Layout>
+    );
   }
   return <Layout>{children}</Layout>;
 }
@@ -49,7 +68,7 @@ export default function App() {
             <Route
               path="/agenda"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="agenda_view">
                   <Agenda />
                 </ProtectedRoute>
               }
@@ -57,7 +76,7 @@ export default function App() {
             <Route
               path="/pacientes"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="patients">
                   <Patients />
                 </ProtectedRoute>
               }
@@ -65,7 +84,7 @@ export default function App() {
             <Route
               path="/pacientes/:id"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="patients">
                   <PatientDetails />
                 </ProtectedRoute>
               }
@@ -73,7 +92,7 @@ export default function App() {
             <Route
               path="/tratamentos"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="plans">
                   <TreatmentPlans />
                 </ProtectedRoute>
               }
@@ -81,7 +100,7 @@ export default function App() {
             <Route
               path="/financeiro"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="financial">
                   <Financial />
                 </ProtectedRoute>
               }
@@ -89,7 +108,7 @@ export default function App() {
             <Route
               path="/estoque"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="inventory">
                   <Inventory />
                 </ProtectedRoute>
               }
@@ -105,7 +124,7 @@ export default function App() {
             <Route
               path="/pipeline"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="crm_chat">
                   <Pipeline />
                 </ProtectedRoute>
               }
@@ -113,7 +132,7 @@ export default function App() {
             <Route
               path="/indica-mais"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="indica_mais">
                   <IndicaMais />
                 </ProtectedRoute>
               }
@@ -121,7 +140,7 @@ export default function App() {
             <Route
               path="/guia-cirurgico"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="patients">
                   <SurgicalGuide />
                 </ProtectedRoute>
               }
@@ -137,7 +156,7 @@ export default function App() {
             <Route
               path="/configuracoes"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute perm="settings">
                   <Settings />
                 </ProtectedRoute>
               }
