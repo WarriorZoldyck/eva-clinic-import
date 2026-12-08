@@ -71,11 +71,11 @@ function normalizeProcedure(raw, contextId, contextName, idx) {
   if (!name) return null;
 
   const price = pickNum(raw, [
-    'price', 'preco', 'valor', 'sale_price', 'preco_venda', 'suggested_price',
+    'desired_price', 'price', 'preco', 'valor', 'sale_price', 'preco_venda', 'suggested_price',
     'preco_sugerido', 'final_price', 'valor_final', 'total_price', 'valor_cobrado',
   ]);
   const cost = pickNum(raw, ['cost', 'custo', 'total_cost', 'custo_total', 'material_cost']);
-  const duration = pickNum(raw, ['duration', 'duracao', 'duration_minutes', 'tempo_minutos', 'minutes', 'tempo'], 40);
+  const duration = pickNum(raw, ['execution_time', 'duration', 'duracao', 'duration_minutes', 'tempo_minutos', 'minutes', 'tempo'], 40);
   const category = pickStr(raw, ['category', 'categoria', 'specialty', 'especialidade', 'group', 'grupo'], 'Clínica Geral');
   const rawId = raw.id || raw.uuid || raw.code || `${contextId}_${idx}`;
 
