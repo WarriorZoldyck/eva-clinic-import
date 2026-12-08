@@ -5,6 +5,7 @@ import { EVA_OS_URL, EVA_OS_ANON, evaOsSupabase } from '../lib/supabase';
 import { PROCEDURES } from '../lib/dental';
 
 const CONTEXT_TABLE_CANDIDATES = [
+  'companies',
   'workspaces',
   'pricing_contexts',
   'precificacao_contextos',
@@ -215,6 +216,7 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
         _email: emailClean,
       });
       if (!rpcErr && rpcData?.found) {
+        const companyList = Array.isArray(rpcData.companies) ? rpcData.companies : [];
         const wsList = Array.isArray(rpcData.workspaces) ? rpcData.workspaces : [];
         const procList = Array.isArray(rpcData.procedures) ? rpcData.procedures : [];
         const catList = Array.isArray(rpcData.categories) ? rpcData.categories : [];
@@ -225,9 +227,23 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
         });
 
         const ctxMap = new Map();
+        companyList.forEach((co, idx) => {
+          const id = String(co.id || `co_${idx}`);
+          const name = pickStr(co, ['name', 'nome', 'trade_name', 'razao_social', 'title'], `Empresa ${idx + 1}`);
+          ctxMap.set(id, {
+            id,
+            name,
+            description: pickStr(co, ['description', 'descricao', 'segment', 'cnpj']),
+            sourceTable: 'companies',
+            updatedAt: co.updated_at || co.created_at || new Date().toISOString(),
+            items: [],
+          });
+        });
+
         wsList.forEach((w, idx) => {
           const id = String(w.id || `ws_${idx}`);
-          const name = pickStr(w, ['name', 'nome', 'title', 'titulo'], `Contexto ${idx + 1}`);
+          if (ctxMap.has(id)) return;
+          const name = pickStr(w, ['name', 'nome', 'title', 'titulo'], `Workspace ${idx + 1}`);
           ctxMap.set(id, {
             id,
             name,
@@ -239,11 +255,13 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
         });
 
         procList.forEach((row, idx) => {
-          const wsId = pickStr(row, ['workspace_id', 'context_id', 'pricing_context_id']) || 'ws_default';
-          if (!ctxMap.has(wsId)) {
-            ctxMap.set(wsId, {
-              id: wsId,
-              name: wsList[0] ? pickStr(wsList[0], ['name', 'nome'], 'Precificação Eva OS') : 'Precificação Eva OS',
+          const ctxId =
+            pickStr(row, ['company_id', 'workspace_id', 'context_id', 'pricing_context_id']) ||
+            (companyList[0]?.id ? String(companyList[0].id) : 'eva_default');
+          if (!ctxMap.has(ctxId)) {
+            ctxMap.set(ctxId, {
+              id: ctxId,
+              name: 'Precificação Eva OS',
               description: 'Sincronizado automaticamente do Eva OS pelo seu e-mail',
               sourceTable: 'pricing_procedures',
               updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
@@ -254,18 +272,21 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
             row.category_id && !row.category && catMap.has(String(row.category_id))
               ? { ...row, category: catMap.get(String(row.category_id)) }
               : row;
-          const proc = normalizeProcedure(enriched, wsId, ctxMap.get(wsId).name, idx);
-          if (proc) ctxMap.get(wsId).items.push(proc);
+          const proc = normalizeProcedure(enriched, ctxId, ctxMap.get(ctxId).name, idx);
+          if (proc) ctxMap.get(ctxId).items.push(proc);
         });
 
-        const rpcContexts = [...ctxMap.values()].filter((c) => c.items.length > 0 || wsList.length > 0);
+        // Mostra contextos que têm procedimentos (ou todas as empresas/workspaces se ainda não tiver procedimentos)
+        const allCtxs = [...ctxMap.values()];
+        const withItems = allCtxs.filter((c) => c.items.length > 0);
+        const rpcContexts = withItems.length > 0 ? withItems : allCtxs;
         if (rpcContexts.length > 0) {
           return {
             ok: true,
             isDemo: false,
             requiresEvaLogin: false,
             contexts: rpcContexts,
-            discoveredTables: ['workspaces', 'pricing_procedures', 'categories'],
+            discoveredTables: ['companies', 'workspaces', 'pricing_procedures', 'categories'],
           };
         }
       }

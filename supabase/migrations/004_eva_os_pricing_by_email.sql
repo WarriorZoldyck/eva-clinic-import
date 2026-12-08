@@ -1,11 +1,11 @@
 -- ============================================================================
 -- Eva Clinic <-> Eva OS: Cruzamento Automático no Banco por E-mail
 -- Cruza o e-mail logado (auth.users / profiles / clinic_users) com:
---   • public.workspace_members
---   • public.workspaces (contextos de precificação)
+--   • public.companies (contextos/empresas de precificação no Eva OS)
+--   • public.workspaces / public.workspace_members
 --   • public.pricing_procedures (tratamentos precificados)
 --   • public.categories (especialidades)
--- Execute uma única vez no SQL Editor do Supabase compartilhado.
+-- Execute no SQL Editor do Supabase compartilhado.
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.get_eva_pricing_by_email(_email text)
@@ -16,6 +16,7 @@ SET search_path = public, auth
 AS $$
 DECLARE
   v_user_id uuid;
+  v_companies jsonb := '[]'::jsonb;
   v_workspaces jsonb := '[]'::jsonb;
   v_procedures jsonb := '[]'::jsonb;
   v_categories jsonb := '[]'::jsonb;
@@ -23,6 +24,7 @@ BEGIN
   IF coalesce(trim(_email), '') = '' THEN
     RETURN jsonb_build_object(
       'found', false,
+      'companies', '[]'::jsonb,
       'workspaces', '[]'::jsonb,
       'procedures', '[]'::jsonb,
       'categories', '[]'::jsonb
@@ -35,7 +37,7 @@ BEGIN
   WHERE lower(email) = lower(trim(_email))
   LIMIT 1;
 
-  -- 2. Fallback em profiles caso o e-mail esteja lá
+  -- 2. Fallback em profiles
   IF v_user_id IS NULL THEN
     SELECT id INTO v_user_id
     FROM public.profiles
@@ -43,7 +45,7 @@ BEGIN
     LIMIT 1;
   END IF;
 
-  -- 3. Fallback: se for membro da equipe em clinic_users, pega o eva_user_id (dono da clínica)
+  -- 3. Fallback para membro convidado em clinic_users (usa o dono da clínica)
   IF v_user_id IS NULL THEN
     SELECT coalesce(eva_user_id, id) INTO v_user_id
     FROM public.clinic_users
@@ -54,14 +56,21 @@ BEGIN
   IF v_user_id IS NULL THEN
     RETURN jsonb_build_object(
       'found', false,
+      'companies', '[]'::jsonb,
       'workspaces', '[]'::jsonb,
       'procedures', '[]'::jsonb,
       'categories', '[]'::jsonb
     );
   END IF;
 
-  -- 4. Busca todos os workspaces (contextos) do usuário:
-  --    diretos (user_id / owner_id / created_by) OU via workspace_members
+  -- 4. Busca todas as empresas/contextos (companies) do usuário
+  SELECT coalesce(jsonb_agg(to_jsonb(co)), '[]'::jsonb) INTO v_companies
+  FROM public.companies co
+  WHERE (to_jsonb(co)->>'user_id') = v_user_id::text
+     OR (to_jsonb(co)->>'owner_id') = v_user_id::text
+     OR (to_jsonb(co)->>'created_by') = v_user_id::text;
+
+  -- 5. Busca também workspaces do usuário (diretos ou via workspace_members)
   SELECT coalesce(jsonb_agg(to_jsonb(w)), '[]'::jsonb) INTO v_workspaces
   FROM public.workspaces w
   WHERE (to_jsonb(w)->>'user_id') = v_user_id::text
@@ -73,26 +82,29 @@ BEGIN
        WHERE (to_jsonb(wm)->>'user_id') = v_user_id::text
      );
 
-  -- 5. Busca todos os procedimentos precificados do usuário ou de qualquer workspace dele
+  -- 6. Busca todos os procedimentos precificados do usuário, das suas empresas (company_id) ou workspaces
   SELECT coalesce(jsonb_agg(to_jsonb(p)), '[]'::jsonb) INTO v_procedures
   FROM public.pricing_procedures p
   WHERE (to_jsonb(p)->>'user_id') = v_user_id::text
+     OR (to_jsonb(p)->>'company_id') IN (
+       SELECT elem->>'id' FROM jsonb_array_elements(v_companies) elem
+     )
      OR (to_jsonb(p)->>'workspace_id') IN (
        SELECT elem->>'id' FROM jsonb_array_elements(v_workspaces) elem
      );
 
-  -- 6. Busca categorias (especialidades) do usuário, globais ou dos seus workspaces
+  -- 7. Busca categorias (especialidades)
   SELECT coalesce(jsonb_agg(to_jsonb(c)), '[]'::jsonb) INTO v_categories
   FROM public.categories c
   WHERE (to_jsonb(c)->>'user_id') = v_user_id::text
-     OR (to_jsonb(c)->>'user_id') IS NULL
-     OR (to_jsonb(c)->>'workspace_id') IN (
-       SELECT elem->>'id' FROM jsonb_array_elements(v_workspaces) elem
+     OR (to_jsonb(c)->>'company_id') IN (
+       SELECT elem->>'id' FROM jsonb_array_elements(v_companies) elem
      );
 
   RETURN jsonb_build_object(
     'found', true,
     'user_id', v_user_id,
+    'companies', v_companies,
     'workspaces', v_workspaces,
     'procedures', v_procedures,
     'categories', v_categories
