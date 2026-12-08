@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { todayISO, uid } from '../../lib/utils';
 import { useAuth } from '../../store/AuthContext';
-import { publishStaffInvite } from '../../lib/staffInvites';
+import {
+  publishStaffInvite,
+  MEMBER_PERMISSIONS_CATALOG,
+  defaultPermissionsForRole,
+} from '../../lib/staffInvites';
 import { WEEKDAYS_LONG } from '../../lib/agenda/constants';
 import { chairColor, clinicColor, defaultWorkHours } from '../../lib/agenda/model';
 import { PERMISSION_MATRIX } from '../../lib/agenda/permissions';
@@ -64,6 +68,7 @@ export default function AgendaSettings({
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
   const [staffRole, setStaffRole] = useState('reception');
+  const [staffPermissions, setStaffPermissions] = useState(() => defaultPermissionsForRole('reception'));
   const [staffClinicId, setStaffClinicId] = useState('all');
   const [copiedId, setCopiedId] = useState(null);
 
@@ -148,6 +153,7 @@ export default function AgendaSettings({
       email: staffEmail.trim().toLowerCase(),
       phone: staffPhone.trim(),
       role: staffRole,
+      permissions: staffPermissions,
       clinicIds: staffClinicId === 'all' ? clinics.map((c) => c.id) : [staffClinicId],
       status: 'convidado',
       inviteCode: code,
@@ -787,7 +793,11 @@ export default function AgendaSettings({
                       <select
                         className="select"
                         value={staffRole}
-                        onChange={(e) => setStaffRole(e.target.value)}
+                        onChange={(e) => {
+                          const nextRole = e.target.value;
+                          setStaffRole(nextRole);
+                          setStaffPermissions(defaultPermissionsForRole(nextRole));
+                        }}
                       >
                         <option value="reception">Recepção / Secretária</option>
                         <option value="dentist">Cirurgião-Dentista</option>
@@ -809,6 +819,50 @@ export default function AgendaSettings({
                         ))}
                       </select>
                     </div>
+                  </div>
+                </div>
+
+                {/* Permissões Individuais deste Membro */}
+                <div
+                  style={{
+                    borderTop: '1px solid var(--border)',
+                    paddingTop: 10,
+                    marginTop: 4,
+                  }}
+                >
+                  <b style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                    Permissões Individuais de Acesso (selecione o que este membro pode ver/fazer):
+                  </b>
+                  <div className="grid g-2" style={{ gap: 6 }}>
+                    {MEMBER_PERMISSIONS_CATALOG.map((perm) => (
+                      <label
+                        key={perm.key}
+                        className="row"
+                        style={{
+                          gap: 8,
+                          fontSize: 12,
+                          cursor: 'pointer',
+                          padding: '5px 8px',
+                          borderRadius: 8,
+                          background: staffPermissions[perm.key]
+                            ? 'rgba(20, 184, 166, 0.1)'
+                            : 'var(--surface)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(staffPermissions[perm.key])}
+                          onChange={(e) =>
+                            setStaffPermissions((prev) => ({
+                              ...prev,
+                              [perm.key]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>{perm.label}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
 

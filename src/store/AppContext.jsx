@@ -4,6 +4,7 @@ import { addDays, todayISO, uid } from '../lib/utils';
 import { procById, CONDITIONS, PROCEDURES } from '../lib/dental';
 import { useAuth } from './AuthContext';
 import { fetchCloudClinicData, queueCloudSync } from '../lib/clinicSync';
+import { fetchEvaOsPricingContexts } from '../services/evaOsPricing';
 import { ensureAgendaState, mergeCloudWithLocalAgenda, normalizeAppointment } from '../lib/agenda/model';
 import { agendaReducer } from '../lib/agenda/reducer';
 import { crmReducer } from '../lib/crm/reducer';
@@ -395,7 +396,32 @@ export function AppProvider({ children }) {
         }
       }
     });
-  }, [currentUser?.id, currentUser?.clinicOwnerId]);
+    // 3. Puxa automaticamente os contextos de precificação do Eva OS (workspaces + pricing_procedures)
+    //    do usuário logado no mesmo banco Supabase!
+    if (currentUser.accessToken) {
+      fetchEvaOsPricingContexts(currentUser).then((pricingRes) => {
+        if (pricingRes?.ok && Array.isArray(pricingRes.contexts) && pricingRes.contexts.length > 0) {
+          const existingActive = local?.pricingConfig?.activeContextId;
+          const autoSelected =
+            pricingRes.contexts.find((c) => c.id === existingActive) ||
+            (pricingRes.contexts.length === 1 ? pricingRes.contexts[0] : null);
+          dispatch({
+            type: 'PRICING_SET_CONFIG',
+            patch: {
+              evaContexts: pricingRes.contexts,
+              lastSyncedAt: new Date().toISOString(),
+              ...(autoSelected
+                ? {
+                    activeContextId: autoSelected.id,
+                    activeContextName: autoSelected.name,
+                  }
+                : {}),
+            },
+          });
+        }
+      });
+    }
+  }, [currentUser?.id, currentUser?.clinicOwnerId, currentUser?.accessToken]);
 
   // Salva no localStorage desta máquina e sincroniza na nuvem central para todas as outras máquinas
   useEffect(() => {

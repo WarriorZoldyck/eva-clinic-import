@@ -74,6 +74,12 @@ export default function Layout({ children }) {
       )
     : [];
 
+  // Permissões individuais de membros convidados da equipe (donos/admins têm acesso total)
+  const canAccess = (permKey) => {
+    if (!currentUser?.isTeamMember || !currentUser?.permissions) return true;
+    return currentUser.permissions[permKey] !== false;
+  };
+
   // Alertas dinâmicos para a central de notificações
   const lowStock = state.inventory.filter((i) => i.qty <= i.min);
   const todayAppts = state.appointments.filter(
@@ -130,6 +136,7 @@ export default function Layout({ children }) {
           <span>Dashboard</span>
         </NavLink>
 
+        {canAccess('agenda_view') && (
         <NavLink
           to="/agenda"
           title={sidebarCollapsed ? 'Agenda' : undefined}
@@ -140,7 +147,9 @@ export default function Layout({ children }) {
           <span>Agenda</span>
           {todayAppts.length > 0 && <span className="nav-badge">{todayAppts.length}</span>}
         </NavLink>
+        )}
 
+        {canAccess('patients') && (
         <NavLink
           to="/pacientes"
           title={sidebarCollapsed ? 'Pacientes & Prontuários' : undefined}
@@ -150,7 +159,9 @@ export default function Layout({ children }) {
           <Users size={18} />
           <span>Pacientes & Prontuários</span>
         </NavLink>
+        )}
 
+        {canAccess('plans') && (
         <NavLink
           to="/tratamentos"
           title={sidebarCollapsed ? 'Planos & Orçamentos' : undefined}
@@ -160,7 +171,9 @@ export default function Layout({ children }) {
           <FileSpreadsheet size={18} />
           <span>Planos & Orçamentos</span>
         </NavLink>
+        )}
 
+        {canAccess('patients') && (
         <NavLink
           to="/guia-cirurgico"
           title={sidebarCollapsed ? 'Guia Cirúrgico 3D' : undefined}
@@ -171,8 +184,10 @@ export default function Layout({ children }) {
           <span>Guia Cirúrgico</span>
           <span style={{ fontSize: 9, padding: '2px 5px', borderRadius: 4, background: 'rgba(13,148,136,0.15)', color: '#0d9488', fontWeight: 700, letterSpacing: '0.03em', marginLeft: 'auto', flexShrink: 0 }}>3D</span>
         </NavLink>
+        )}
 
         <div className="nav-section">Gestão</div>
+        {canAccess('crm_chat') && (
         <NavLink
           to="/pipeline"
           title={sidebarCollapsed ? 'Pipeline (CRM)' : undefined}
@@ -191,7 +206,9 @@ export default function Layout({ children }) {
             </span>
           )}
         </NavLink>
+        )}
 
+        {canAccess('indica_mais') && (
         <NavLink
           to="/indica-mais"
           title={sidebarCollapsed ? 'Indica+' : undefined}
@@ -202,7 +219,9 @@ export default function Layout({ children }) {
           <span>Indica+</span>
           <span style={{ fontSize: 9, padding: '2px 5px', borderRadius: 4, background: 'rgba(184,219,137,0.2)', color: '#65a30d', fontWeight: 700, letterSpacing: '0.03em', marginLeft: 'auto', flexShrink: 0 }}>+</span>
         </NavLink>
+        )}
 
+        {canAccess('financial') && (
         <NavLink
           to="/financeiro"
           title={sidebarCollapsed ? 'Financeiro' : undefined}
@@ -212,7 +231,9 @@ export default function Layout({ children }) {
           <DollarSign size={18} />
           <span>Financeiro</span>
         </NavLink>
+        )}
 
+        {canAccess('inventory') && (
         <NavLink
           to="/estoque"
           title={sidebarCollapsed ? 'Estoque de Materiais' : undefined}
@@ -231,6 +252,7 @@ export default function Layout({ children }) {
             </span>
           )}
         </NavLink>
+        )}
 
         <NavLink
           to="/assistente-eva"
@@ -252,6 +274,7 @@ export default function Layout({ children }) {
           <span>Documentação</span>
         </NavLink>
 
+        {canAccess('settings') && (
         <NavLink
           to="/configuracoes"
           title={sidebarCollapsed ? 'Configurações' : undefined}
@@ -261,6 +284,7 @@ export default function Layout({ children }) {
           <Settings size={18} />
           <span>Configurações</span>
         </NavLink>
+        )}
 
         {/* Rodapé da Sidebar: Destaque IA */}
         <div className="sidebar-footer">

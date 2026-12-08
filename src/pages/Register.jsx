@@ -96,12 +96,8 @@ export default function Register() {
     }
   }, [urlCode, urlEmail, verifyStaffInvite]);
 
-  // Validação de Código da Clínica + E-mail para Membro da Equipe
+  // Validação de Código da Clínica (encontra mesmo digitando só o código, preenchendo e-mail/nome)
   const handleCheckTeamInvite = async () => {
-    if (!email || !email.includes('@')) {
-      setError('Informe o e-mail que foi convidado pela clínica.');
-      return;
-    }
     if (!clinicCode.trim()) {
       setError('Informe o Código da Clínica enviado pelo gestor.');
       return;
@@ -110,9 +106,10 @@ export default function Register() {
     setIsCheckingSub(true);
     setInviteStatus(null);
     try {
-      const res = await verifyStaffInvite({ email, inviteCode: clinicCode });
+      const res = await verifyStaffInvite({ email: email.trim(), inviteCode: clinicCode.trim() });
       if (res.found && res.codeMatched) {
         setInviteStatus({ verified: true, invite: res.invite });
+        if (res.invite.email && !email) setEmail(res.invite.email);
         if (res.invite.name && !name) setName(res.invite.name);
         if (res.invite.phone && !phone) setPhone(res.invite.phone);
       } else {

@@ -19,16 +19,72 @@ import {
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login, loginEva } = useAuth();
+  const { login, loginEva, verifyStaffInvite, registerTeamMember } = useAuth();
   const { toast } = useApp();
 
-  // 'evaos' | 'clinic' | 'demo'
+  // 'evaos' | 'clinic' | 'code'
   const [activeTab, setActiveTab] = useState('evaos');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [clinicCode, setClinicCode] = useState('');
+  const [foundInvite, setFoundInvite] = useState(null);
+  const [searchingCode, setSearchingCode] = useState(false);
+  const [memberPassword, setMemberPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  const handleSearchClinicCode = async () => {
+    if (!clinicCode.trim()) {
+      setError('Digite o Código da Clínica enviado pelo gestor.');
+      return;
+    }
+    setError('');
+    setSearchingCode(true);
+    setFoundInvite(null);
+    try {
+      const res = await verifyStaffInvite({ inviteCode: clinicCode.trim() });
+      if (res.found && res.invite) {
+        setFoundInvite(res.invite);
+      } else {
+        setError(res.error || 'Código da clínica não encontrado.');
+      }
+    } finally {
+      setSearchingCode(false);
+    }
+  };
+
+  const handleActivateByCode = async (e) => {
+    e.preventDefault();
+    if (!foundInvite) {
+      await handleSearchClinicCode();
+      return;
+    }
+    if (memberPassword.length < 4) {
+      setError('Defina uma senha com pelo menos 4 caracteres para entrar.');
+      return;
+    }
+    setError('');
+    setIsLoading(true);
+    try {
+      const res = await registerTeamMember({
+        email: foundInvite.email,
+        inviteCode: foundInvite.inviteCode,
+        name: foundInvite.name,
+        phone: foundInvite.phone,
+        cro: '',
+        password: memberPassword,
+      });
+      if (res.success) {
+        toast(`Bem-vindo(a) à ${res.user.clinicName} (${res.user.role})!`);
+        navigate('/');
+      } else {
+        setError(res.error || 'Não foi possível ativar seu acesso.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const inputStyle = {
     background: 'rgba(255, 255, 255, 0.08)',
@@ -99,7 +155,9 @@ export default function Login() {
   return (
     <div
       style={{
+        height: '100%',
         minHeight: '100vh',
+        overflowY: 'auto',
         display: 'grid',
         placeItems: 'center',
         padding: '32px 20px',
@@ -243,7 +301,7 @@ export default function Login() {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              padding: '9px 12px',
+              padding: '9px 10px',
               borderRadius: 8,
               border: 'none',
               cursor: 'pointer',
@@ -257,7 +315,141 @@ export default function Login() {
             <User size={14} />
             Conta Clinic
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('code');
+              setError('');
+            }}
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              padding: '9px 10px',
+              borderRadius: 8,
+              border: 'none',
+              cursor: 'pointer',
+              fontSize: 12,
+              fontWeight: 600,
+              transition: 'all 0.15s ease',
+              background: activeTab === 'code' ? 'rgba(46, 230, 197, 0.18)' : 'transparent',
+              color: activeTab === 'code' ? '#2ee6c5' : '#94a3b8',
+            }}
+          >
+            <KeyRound size={14} />
+            Código da Clínica
+          </button>
         </div>
+
+        {/* Fluxo direto de Entrada por Código da Clínica (Membro Convidado) */}
+        {activeTab === 'code' && (
+          <form onSubmit={handleActivateByCode} style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 16 }}>
+            <div>
+              <label style={labelStyle}>Código da Clínica (enviado pelo gestor) *</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <div style={{ position: 'relative', flex: 1 }}>
+                  <KeyRound
+                    size={16}
+                    color="#2ee6c5"
+                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }}
+                  />
+                  <input
+                    type="text"
+                    value={clinicCode}
+                    onChange={(e) => {
+                      setClinicCode(e.target.value.toUpperCase());
+                      setFoundInvite(null);
+                    }}
+                    placeholder="Ex.: EVA-7K9P2M"
+                    style={{ ...inputStyle, textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.06em' }}
+                    required
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSearchClinicCode}
+                  disabled={searchingCode || !clinicCode.trim()}
+                  className="btn btn-secondary"
+                  style={{
+                    fontSize: 12,
+                    padding: '0 14px',
+                    whiteSpace: 'nowrap',
+                    background: 'rgba(255,255,255,0.08)',
+                    color: '#ffffff',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                  }}
+                >
+                  {searchingCode ? 'Buscando...' : 'Buscar'}
+                </button>
+              </div>
+            </div>
+
+            {foundInvite && (
+              <>
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: 'rgba(46, 230, 197, 0.14)',
+                    border: '1px solid rgba(46, 230, 197, 0.4)',
+                    color: '#2ee6c5',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                    Convite localizado!
+                  </div>
+                  <div style={{ color: '#e2e8f0' }}>
+                    <b>Clínica:</b> {foundInvite.clinicName} · <b>Cargo:</b> {foundInvite.roleLabel}
+                    <br />
+                    <b>Membro:</b> {foundInvite.name} ({foundInvite.email})
+                  </div>
+                </div>
+
+                <div>
+                  <label style={labelStyle}>Crie sua senha de acesso *</label>
+                  <div style={{ position: 'relative' }}>
+                    <Lock
+                      size={16}
+                      color="#94a3b8"
+                      style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }}
+                    />
+                    <input
+                      type="password"
+                      value={memberPassword}
+                      onChange={(e) => setMemberPassword(e.target.value)}
+                      placeholder="Mínimo 4 caracteres"
+                      style={inputStyle}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isLoading}
+                  style={{
+                    width: '100%',
+                    justifyContent: 'center',
+                    padding: '12px 18px',
+                    background: 'linear-gradient(135deg, #2ee6c5 0%, #7c5cff 100%)',
+                    color: '#070b16',
+                    border: 'none',
+                    fontWeight: 700,
+                  }}
+                >
+                  {isLoading ? 'Ativando...' : 'Ativar Acesso e Entrar na Clínica'}
+                  <ArrowRight size={16} />
+                </button>
+              </>
+            )}
+          </form>
+        )}
 
         {/* Informativo para Assinantes Eva OS */}
         {activeTab === 'evaos' && (
@@ -301,6 +493,7 @@ export default function Login() {
           </div>
         )}
 
+        {activeTab !== 'code' && (
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
             <label style={labelStyle}>
@@ -399,6 +592,7 @@ export default function Login() {
             )}
           </button>
         </form>
+        )}
 
         {/* Separador */}
         <div

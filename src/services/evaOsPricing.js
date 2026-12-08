@@ -5,6 +5,7 @@ import { EVA_OS_URL, EVA_OS_ANON } from '../lib/supabase';
 import { PROCEDURES } from '../lib/dental';
 
 const CONTEXT_TABLE_CANDIDATES = [
+  'workspaces',
   'pricing_contexts',
   'precificacao_contextos',
   'pricing_scenarios',
@@ -32,7 +33,7 @@ const ITEM_TABLE_CANDIDATES = [
   'service_prices',
 ];
 
-const CONTEXT_REGEX = /(pric.*(context|scen|tab)|precif.*(context|cenar|tab)|context|cenar|tabela.*prec|price.*table)/i;
+const CONTEXT_REGEX = /(workspace|pric.*(context|scen|tab)|precif.*(context|cenar|tab)|context|cenar|tabela.*prec|price.*table)/i;
 const ITEM_REGEX = /(pric.*(proc|item)|precif|proced|tratam|treatm|servic|catalog)/i;
 
 function num(v) {
@@ -224,10 +225,19 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
     ...ITEM_TABLE_CANDIDATES,
   ].filter((v, i, arr) => v && arr.indexOf(v) === i);
 
-  const [ctxResults, itemResults] = await Promise.all([
+  // Também busca tabela `categories` do Eva OS para resolver category_id -> nome da especialidade
+  const [ctxResults, itemResults, catResult] = await Promise.all([
     Promise.all(contextTables.map((t) => queryTableForUser(t, headers, currentUser))),
     Promise.all(itemTables.map((t) => queryTableForUser(t, headers, currentUser))),
+    queryTableForUser('categories', headers, currentUser),
   ]);
+
+  const categoryNameById = new Map();
+  if (catResult.ok) {
+    catResult.rows.forEach((c) => {
+      if (c.id) categoryNameById.set(String(c.id), pickStr(c, ['name', 'nome', 'title', 'label'], 'Clínica Geral'));
+    });
+  }
 
   const rawContexts = [];
   ctxResults.forEach((r) => {
@@ -273,17 +283,17 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
     });
   });
 
-  // 2. Agrupa itens das tabelas de procedimentos/precificação por contexto
+  // 2. Agrupa itens das tabelas de procedimentos/precificação por contexto (workspace_id / context_id / etc.)
   rawItems.forEach((row, idx) => {
     const ctxRefId = pickStr(row, [
-      'context_id', 'pricing_context_id', 'contexto_id', 'scenario_id', 'cenario_id',
+      'workspace_id', 'context_id', 'pricing_context_id', 'contexto_id', 'scenario_id', 'cenario_id',
       'table_id', 'price_table_id', 'clinic_id', 'contexto', 'context_name', 'cenario',
     ]);
     const ctxId = ctxRefId || `tbl_${row._table}`;
     const existing = contextsMap.get(ctxId);
     const ctxName =
       existing?.name ||
-      pickStr(row, ['context_name', 'contexto', 'cenario', 'table_name'], `Precificação Eva OS (${row._table})`);
+      pickStr(row, ['workspace_name', 'context_name', 'contexto', 'cenario', 'table_name'], `Precificação Eva OS (${row._table})`);
 
     if (!contextsMap.has(ctxId)) {
       contextsMap.set(ctxId, {
@@ -296,7 +306,11 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
       });
     }
 
-    const proc = normalizeProcedure(row, ctxId, ctxName, idx);
+    const enrichedRow =
+      row.category_id && !row.category && categoryNameById.has(String(row.category_id))
+        ? { ...row, category: categoryNameById.get(String(row.category_id)) }
+        : row;
+    const proc = normalizeProcedure(enrichedRow, ctxId, ctxName, idx);
     if (proc) {
       contextsMap.get(ctxId).items.push(proc);
     }

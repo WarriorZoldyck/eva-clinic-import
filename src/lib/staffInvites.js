@@ -1,7 +1,9 @@
-// Gestão de Convites de Equipe (Recepção, Dentistas e Gestores) vinculados por Código da Clínica.
-// Persiste na tabela central clinic_users (evaOsSupabase) com fallback local para funcionar entre máquinas.
+// Gestão de Convites de Equipe (Recepção, Dentistas e Gestores) por Código da Clínica
+// + Permissões Individuais por Membro.
+// Usa RPCs SECURITY DEFINER (lookup_clinic_invite / accept_clinic_invite) no Supabase compartilhado
+// com fallback para REST autenticado (owner JWT) e cache local.
 
-import { evaOsSupabase } from './supabase';
+import { EVA_OS_URL, EVA_OS_ANON, evaOsSupabase } from './supabase';
 
 const LOCAL_INVITES_KEY = 'eva_clinic_staff_invites_v1';
 
@@ -10,6 +12,52 @@ export const TEAM_ROLE_LABELS = {
   dentist: 'Dentista',
   admin: 'Gestor(a) / Admin',
 };
+
+export const MEMBER_PERMISSIONS_CATALOG = [
+  { key: 'agenda_view', label: 'Ver Agenda da Clínica' },
+  { key: 'agenda_edit', label: 'Agendar, reagendar e cancelar' },
+  { key: 'agenda_overbook', label: 'Autorizar encaixes' },
+  { key: 'patients', label: 'Pacientes & Prontuários' },
+  { key: 'crm_chat', label: 'CRM (Kanban) & Chat WhatsApp' },
+  { key: 'plans', label: 'Planos & Orçamentos' },
+  { key: 'financial', label: 'Financeiro' },
+  { key: 'inventory', label: 'Estoque de Materiais' },
+  { key: 'indica_mais', label: 'Indica+' },
+  { key: 'settings', label: 'Configurações da Clínica' },
+];
+
+export function defaultPermissionsForRole(roleKey) {
+  if (roleKey === 'admin') {
+    return Object.fromEntries(MEMBER_PERMISSIONS_CATALOG.map((p) => [p.key, true]));
+  }
+  if (roleKey === 'dentist') {
+    return {
+      agenda_view: true,
+      agenda_edit: true,
+      agenda_overbook: false,
+      patients: true,
+      crm_chat: false,
+      plans: true,
+      financial: false,
+      inventory: false,
+      indica_mais: true,
+      settings: false,
+    };
+  }
+  // reception (padrão)
+  return {
+    agenda_view: true,
+    agenda_edit: true,
+    agenda_overbook: true,
+    patients: true,
+    crm_chat: true,
+    plans: true,
+    financial: false,
+    inventory: false,
+    indica_mais: true,
+    settings: false,
+  };
+}
 
 export function formatRoleForDb(roleKey) {
   if (roleKey === 'reception') return 'Recepção (Equipe)';
@@ -47,9 +95,18 @@ function makeUuid() {
   return '00000000-0000-4000-8000-' + Date.now().toString(16).padStart(12, '0');
 }
 
+function authHeaders(token) {
+  return {
+    apikey: EVA_OS_ANON,
+    Authorization: `Bearer ${token || EVA_OS_ANON}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation',
+  };
+}
+
 /**
- * Publica o convite gerado pelo gestor na nuvem (clinic_users) + cache local,
- * associando o e-mail convidado ao Código da Clínica e ao cargo (Recepção / Dentista / Gestor).
+ * Publica o convite gerado pelo gestor na nuvem (clinic_team_invites + clinic_users usando JWT do dono)
+ * e no cache local, salvando o Código da Clínica, cargo e permissões individuais.
  */
 export async function publishStaffInvite({ member, ownerUser, clinicName }) {
   const emailClean = String(member.email || '').trim().toLowerCase();
@@ -57,7 +114,10 @@ export async function publishStaffInvite({ member, ownerUser, clinicName }) {
   if (!emailClean || !codeClean) return { ok: false };
 
   const ownerClinicId = ownerUser?.clinicOwnerId || ownerUser?.id || 'usr_admin';
-  const roleDb = formatRoleForDb(member.role);
+  const roleKey = member.role || 'reception';
+  const roleLabel = TEAM_ROLE_LABELS[roleKey] || 'Recepção';
+  const permissions = member.permissions || defaultPermissionsForRole(roleKey);
+  const resolvedClinic = clinicName || ownerUser?.clinicName || 'Clínica Odontológica';
   const avatar =
     (member.name || emailClean)
       .split(' ')
@@ -66,125 +126,206 @@ export async function publishStaffInvite({ member, ownerUser, clinicName }) {
       .join('')
       .toUpperCase() || 'EQ';
 
-  // 1. Salva no índice local
-  const local = readLocalInvites().filter((x) => x.email !== emailClean);
+  // 1. Índice local (funciona imediatamente no mesmo navegador/demo)
+  const local = readLocalInvites().filter((x) => x.email !== emailClean && x.inviteCode !== codeClean);
   local.push({
     id: makeUuid(),
     ownerClinicId,
-    clinicName: clinicName || ownerUser?.clinicName || 'Clínica Odontológica',
+    clinicName: resolvedClinic,
     name: member.name,
     email: emailClean,
     phone: member.phone || '',
-    roleKey: member.role,
-    roleLabel: TEAM_ROLE_LABELS[member.role] || 'Recepção',
+    roleKey,
+    roleLabel,
+    permissions,
     inviteCode: codeClean,
     status: 'convidado',
     createdAt: new Date().toISOString(),
   });
   writeLocalInvites(local);
 
-  // 2. Persiste na nuvem (clinic_users) para que o membro acesse de qualquer computador/celular
+  // 2. Persiste na nuvem usando o JWT autenticado do gestor (evita bloqueio de RLS!)
   if (ownerUser && !ownerUser.isDemo && ownerClinicId !== 'usr_admin') {
+    const h = authHeaders(ownerUser.accessToken);
+    let synced = false;
+
+    // 2a. Tabela dedicada clinic_team_invites (suporta permissões individuais + RPC lookup)
     try {
-      const { data: existing } = await evaOsSupabase
-        .from('clinic_users')
-        .select('id, password_hash')
-        .ilike('email', emailClean)
-        .maybeSingle();
+      const res = await fetch(`${EVA_OS_URL}/rest/v1/clinic_team_invites`, {
+        method: 'POST',
+        headers: h,
+        body: JSON.stringify({
+          owner_user_id: ownerClinicId,
+          clinic_name: resolvedClinic,
+          invite_code: codeClean,
+          member_name: member.name,
+          member_email: emailClean,
+          member_phone: member.phone || '',
+          role_key: roleKey,
+          role_label: roleLabel,
+          permissions,
+          status: 'pending',
+        }),
+      });
+      if (res.ok) {
+        synced = true;
+        console.info('[EvaClinic Invite] Convite publicado em clinic_team_invites:', codeClean);
+      } else {
+        console.warn('[EvaClinic Invite] clinic_team_invites HTTP', res.status);
+      }
+    } catch (err) {
+      console.warn('[EvaClinic Invite] Falha ao gravar clinic_team_invites:', err);
+    }
+
+    // 2b. Espelha em clinic_users (compatibilidade com ambientes antes da migration 003)
+    try {
+      const checkRes = await fetch(
+        `${EVA_OS_URL}/rest/v1/clinic_users?select=id,password_hash&email=ilike.${encodeURIComponent(emailClean)}`,
+        { headers: h }
+      );
+      const existingRows = checkRes.ok ? await checkRes.json() : [];
+      const existing = existingRows[0];
 
       if (existing) {
-        // Atualiza o convite pendente (ou reenvia código sem apagar conta já ativa de outro dono)
         if (!existing.password_hash || String(existing.password_hash).startsWith('INVITE:')) {
-          await evaOsSupabase
-            .from('clinic_users')
-            .update({
+          const upd = await fetch(`${EVA_OS_URL}/rest/v1/clinic_users?id=eq.${encodeURIComponent(existing.id)}`, {
+            method: 'PATCH',
+            headers: h,
+            body: JSON.stringify({
               eva_user_id: ownerClinicId,
               name: member.name,
-              clinic_name: clinicName || ownerUser.clinicName || 'Clínica Odontológica',
+              clinic_name: resolvedClinic,
               phone: member.phone || '',
-              role: roleDb,
+              role: formatRoleForDb(roleKey),
               avatar,
               password_hash: `INVITE:${codeClean}`,
               is_active: false,
               updated_at: new Date().toISOString(),
-            })
-            .eq('id', existing.id);
+            }),
+          });
+          if (upd.ok) synced = true;
         }
       } else {
-        await evaOsSupabase.from('clinic_users').insert({
-          id: makeUuid(),
-          eva_user_id: ownerClinicId,
-          email: emailClean,
-          password_hash: `INVITE:${codeClean}`,
-          name: member.name,
-          clinic_name: clinicName || ownerUser.clinicName || 'Clínica Odontológica',
-          cro: '',
-          phone: member.phone || '',
-          role: roleDb,
-          avatar,
-          is_active: false,
+        const ins = await fetch(`${EVA_OS_URL}/rest/v1/clinic_users`, {
+          method: 'POST',
+          headers: h,
+          body: JSON.stringify({
+            id: makeUuid(),
+            eva_user_id: ownerClinicId,
+            email: emailClean,
+            password_hash: `INVITE:${codeClean}`,
+            name: member.name,
+            clinic_name: resolvedClinic,
+            cro: '',
+            phone: member.phone || '',
+            role: formatRoleForDb(roleKey),
+            avatar,
+            is_active: false,
+          }),
         });
+        if (ins.ok) synced = true;
       }
-      return { ok: true, synced: true };
     } catch (err) {
-      console.warn('Aviso ao publicar convite de equipe na nuvem:', err);
+      console.warn('[EvaClinic Invite] Falha ao espelhar em clinic_users:', err);
     }
+
+    return { ok: true, synced };
   }
 
   return { ok: true, synced: false };
 }
 
 /**
- * Verifica se existe um convite de equipe para o e-mail informado.
- * Se `inviteCode` for fornecido, valida se o Código da Clínica bate exatamente.
+ * Busca um convite pelo Código da Clínica e/ou E-mail.
+ * Funciona mesmo informando APENAS o Código da Clínica (ex.: EVA-7K9P2M)!
  */
-export async function lookupStaffInvite({ email, inviteCode = '' }) {
+export async function lookupStaffInvite({ email = '', inviteCode = '' }) {
   const emailClean = String(email || '').trim().toLowerCase();
   const codeClean = String(inviteCode || '').trim().toUpperCase();
-  if (!emailClean) return { found: false };
+  if (!emailClean && !codeClean) return { found: false };
 
   let invite = null;
 
-  // 1. Consulta primeiro na nuvem (funciona em qualquer dispositivo)
+  // 1. Tenta RPC SECURITY DEFINER `lookup_clinic_invite` (funciona em qualquer máquina mesmo com RLS)
   try {
-    const { data: row } = await evaOsSupabase
-      .from('clinic_users')
-      .select('*')
-      .ilike('email', emailClean)
-      .maybeSingle();
-
-    if (row && String(row.password_hash || '').startsWith('INVITE:')) {
-      const expectedCode = String(row.password_hash).replace(/^INVITE:/, '').trim().toUpperCase();
-      const roleKey = parseAgendaRole(row.role);
+    const { data, error } = await evaOsSupabase.rpc('lookup_clinic_invite', {
+      p_code: codeClean || null,
+      p_email: emailClean || null,
+    });
+    if (!error && data?.found) {
       invite = {
-        id: row.id,
-        ownerClinicId: row.eva_user_id || row.id,
-        clinicName: row.clinic_name || 'Clínica Odontológica',
-        name: row.name || '',
-        email: row.email,
-        phone: row.phone || '',
-        roleKey,
-        roleLabel: TEAM_ROLE_LABELS[roleKey] || row.role || 'Equipe',
-        inviteCode: expectedCode,
+        id: data.id,
+        ownerClinicId: data.owner_user_id,
+        clinicName: data.clinic_name || 'Clínica Odontológica',
+        name: data.member_name || '',
+        email: data.member_email || '',
+        phone: data.member_phone || '',
+        roleKey: data.role_key || 'reception',
+        roleLabel: data.role_label || TEAM_ROLE_LABELS[data.role_key] || 'Recepção',
+        permissions: data.permissions || defaultPermissionsForRole(data.role_key || 'reception'),
+        inviteCode: String(data.invite_code || '').toUpperCase(),
+        fromRpc: true,
         fromCloud: true,
       };
+      console.info('[EvaClinic Invite] Encontrado via RPC lookup_clinic_invite:', invite.inviteCode);
     }
-  } catch {
-    /* fallback local */
+  } catch (err) {
+    console.info('[EvaClinic Invite] RPC lookup_clinic_invite indisponível, usando fallback:', err?.message);
   }
 
-  // 2. Fallback local (mesmo navegador / modo demo)
+  // 2. Fallback REST direto em clinic_users (caso RLS permita leitura ou código esteja lá)
   if (!invite) {
-    const local = readLocalInvites().find((x) => x.email === emailClean && x.status !== 'ativo');
-    if (local) {
-      invite = { ...local, fromCloud: false };
+    try {
+      let query = evaOsSupabase.from('clinic_users').select('*');
+      if (codeClean) {
+        query = query.eq('password_hash', `INVITE:${codeClean}`);
+      } else {
+        query = query.ilike('email', emailClean);
+      }
+      const { data: row } = await query.maybeSingle();
+      if (row && String(row.password_hash || '').startsWith('INVITE:')) {
+        const expectedCode = String(row.password_hash).replace(/^INVITE:/, '').trim().toUpperCase();
+        const roleKey = parseAgendaRole(row.role);
+        invite = {
+          id: row.id,
+          ownerClinicId: row.eva_user_id || row.id,
+          clinicName: row.clinic_name || 'Clínica Odontológica',
+          name: row.name || '',
+          email: row.email,
+          phone: row.phone || '',
+          roleKey,
+          roleLabel: TEAM_ROLE_LABELS[roleKey] || row.role || 'Equipe',
+          permissions: defaultPermissionsForRole(roleKey),
+          inviteCode: expectedCode,
+          fromCloud: true,
+        };
+      }
+    } catch {
+      /* segue para fallback local */
+    }
+  }
+
+  // 3. Fallback local (mesmo navegador / modo demo)
+  if (!invite) {
+    const locals = readLocalInvites().filter((x) => x.status !== 'ativo');
+    const match = codeClean
+      ? locals.find((x) => x.inviteCode === codeClean)
+      : locals.find((x) => x.email === emailClean);
+    if (match) {
+      invite = {
+        ...match,
+        permissions: match.permissions || defaultPermissionsForRole(match.roleKey || 'reception'),
+        fromCloud: false,
+      };
     }
   }
 
   if (!invite) {
     return {
       found: false,
-      error: 'Nenhum convite pendente encontrado para este e-mail. Peça ao gestor da clínica para gerar seu convite em Agenda → Equipe.',
+      error: codeClean
+        ? `Código da clínica "${codeClean}" não encontrado. Confira se o código foi digitado corretamente ou peça ao gestor para reenviar o convite.`
+        : 'Nenhum convite pendente encontrado para este e-mail.',
     };
   }
 
@@ -200,6 +341,18 @@ export async function lookupStaffInvite({ email, inviteCode = '' }) {
     };
   }
 
+  if (emailClean && invite.email && invite.email.toLowerCase() !== emailClean) {
+    return {
+      found: false,
+      wrongEmail: true,
+      hasPendingInvite: true,
+      clinicName: invite.clinicName,
+      roleKey: invite.roleKey,
+      roleLabel: invite.roleLabel,
+      error: `Este Código da Clínica pertence ao e-mail ${invite.email}.`,
+    };
+  }
+
   return {
     found: true,
     hasPendingInvite: true,
@@ -209,7 +362,7 @@ export async function lookupStaffInvite({ email, inviteCode = '' }) {
 }
 
 /**
- * Conclui a ativação da conta de um membro da equipe usando E-mail + Código da Clínica.
+ * Conclui a ativação da conta de um membro da equipe usando Código da Clínica + E-mail.
  */
 export async function acceptStaffInvite({ email, inviteCode, name, phone, cro, password }) {
   const emailClean = String(email || '').trim().toLowerCase();
@@ -221,13 +374,15 @@ export async function acceptStaffInvite({ email, inviteCode, name, phone, cro, p
 
   const check = await lookupStaffInvite({ email: emailClean, inviteCode: codeClean });
   if (!check.found || !check.codeMatched) {
-    return { success: false, error: check.error || 'Código da clínica inválido para este e-mail.' };
+    return { success: false, error: check.error || 'Código da clínica inválido.' };
   }
 
   const inv = check.invite;
-  const finalName = (name || inv.name || emailClean.split('@')[0]).trim();
+  const resolvedEmail = emailClean || inv.email.toLowerCase();
+  const finalName = (name || inv.name || resolvedEmail.split('@')[0]).trim();
   const finalPhone = (phone || inv.phone || '').trim();
   const finalCro = inv.roleKey === 'dentist' ? (cro || '').trim() : '';
+  const permissions = inv.permissions || defaultPermissionsForRole(inv.roleKey);
   const avatar =
     finalName
       .split(' ')
@@ -236,8 +391,28 @@ export async function acceptStaffInvite({ email, inviteCode, name, phone, cro, p
       .join('')
       .toUpperCase() || 'EQ';
 
-  // Atualiza registro na nuvem
-  if (inv.fromCloud) {
+  let finalUserId = inv.id;
+
+  // 1. Tenta ativação via RPC SECURITY DEFINER (funciona sob RLS!)
+  if (inv.fromRpc) {
+    try {
+      const { data: rpcRes, error: rpcErr } = await evaOsSupabase.rpc('accept_clinic_invite', {
+        p_code: codeClean,
+        p_email: resolvedEmail,
+        p_name: finalName,
+        p_phone: finalPhone,
+        p_cro: finalCro,
+        p_password: password,
+      });
+      if (!rpcErr && rpcRes?.success) {
+        finalUserId = rpcRes.user_id || finalUserId;
+      } else if (rpcRes?.error) {
+        return { success: false, error: rpcRes.error };
+      }
+    } catch (err) {
+      console.warn('[EvaClinic Invite] Erro RPC accept_clinic_invite:', err);
+    }
+  } else if (inv.fromCloud) {
     try {
       await evaOsSupabase
         .from('clinic_users')
@@ -252,24 +427,25 @@ export async function acceptStaffInvite({ email, inviteCode, name, phone, cro, p
         })
         .eq('id', inv.id);
     } catch (err) {
-      console.warn('Aviso ao ativar conta de equipe na nuvem:', err);
+      console.warn('[EvaClinic Invite] Aviso ao ativar conta em clinic_users:', err);
     }
   }
 
   // Atualiza status no cache local
   const nextLocal = readLocalInvites().map((x) =>
-    x.email === emailClean ? { ...x, status: 'ativo', name: finalName } : x
+    x.inviteCode === codeClean || x.email === resolvedEmail ? { ...x, status: 'ativo', name: finalName } : x
   );
   writeLocalInvites(nextLocal);
 
   const memberUser = {
-    id: inv.id,
+    id: finalUserId,
     clinicOwnerId: inv.ownerClinicId,
     isTeamMember: true,
-    agendaRole: inv.roleKey, // 'reception' | 'dentist' | 'admin'
+    agendaRole: inv.roleKey,
+    permissions,
     name: finalName,
-    username: emailClean.split('@')[0],
-    email: emailClean,
+    username: resolvedEmail.split('@')[0],
+    email: resolvedEmail,
     clinicName: inv.clinicName,
     cro: finalCro,
     phone: finalPhone,
