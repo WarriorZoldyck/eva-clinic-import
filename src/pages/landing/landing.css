@@ -605,6 +605,247 @@
 }
 
 /* Rodapé */
+/* Vitrine Comercial 3D (Cirurgia Guiada & Odontograma 3D) */
+.lp-showcase {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 32px;
+  align-items: center;
+  padding: 32px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(18, 26, 50, 0.85), rgba(10, 15, 30, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.7);
+}
+
+.lp-showcase.reverse {
+  grid-template-columns: 1fr 1.05fr;
+}
+
+.lp-showcase-media {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(46, 230, 197, 0.25);
+  background: #070b16;
+  box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.8), 0 0 30px rgba(46, 230, 197, 0.12);
+}
+
+.lp-showcase-media img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.5s var(--ease);
+}
+
+.lp-showcase-media:hover img {
+  transform: scale(1.03);
+}
+
+.lp-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.lp-hud-pill {
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(7, 11, 22, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(46, 230, 197, 0.4);
+  color: #2ee6c5;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lp-hud-bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  pointer-events: none;
+}
+
+.lp-hud-stat {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(7, 11, 22, 0.82);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.lp-hud-stat span {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.lp-hud-stat b {
+  font-size: 12.5px;
+  color: #ffffff;
+}
+
+.lp-showcase-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lp-showcase-copy h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  margin: 0;
+}
+
+.lp-showcase-copy p {
+  color: #a5b0cf;
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.lp-price-anchor {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: rgba(46, 230, 197, 0.09);
+  border: 1px solid rgba(46, 230, 197, 0.35);
+  font-size: 13.5px;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
+
+.lp-price-anchor strong {
+  color: #2ee6c5;
+}
+
+.lp-check-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.lp-check-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.lp-check-list li svg {
+  color: #2ee6c5;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Mini Odontograma Interativo na Landing */
+.lp-mini-odonto {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lp-teeth-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lp-tooth-btn {
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.16s ease;
+}
+
+.lp-tooth-btn.on {
+  background: rgba(46, 230, 197, 0.18);
+  border-color: #2ee6c5;
+  color: #2ee6c5;
+}
+
+/* Comparativo de Economia */
+.lp-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.lp-compare-card {
+  padding: 28px 26px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lp-compare-card.eva {
+  background: linear-gradient(155deg, rgba(46, 230, 197, 0.14), rgba(124, 92, 255, 0.18));
+  border-color: rgba(46, 230, 197, 0.45);
+  box-shadow: 0 24px 60px -20px rgba(46, 230, 197, 0.2);
+}
+
+.lp-compare-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+  font-size: 13.5px;
+  color: #cbd5e1;
+}
+
+.lp-compare-total {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.lp-compare-total strong {
+  font-size: 26px;
+  color: #ffffff;
+}
+
+/* Rodapé */
 .lp-foot {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding: 32px 0 40px;
@@ -640,6 +881,8 @@
 @media (max-width: 900px) {
   .lp-nav-links { display: none; }
   .lp-preview-body { grid-template-columns: 1fr; }
+  .lp-showcase, .lp-showcase.reverse { grid-template-columns: 1fr; padding: 20px; }
+  .lp-compare { grid-template-columns: 1fr; }
   .lp-metrics { grid-template-columns: repeat(2, 1fr); }
   .lp-steps { grid-template-columns: 1fr; }
 }
