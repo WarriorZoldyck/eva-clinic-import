@@ -397,8 +397,8 @@ export function AppProvider({ children }) {
       }
     });
     // 3. Puxa automaticamente os contextos de precificação do Eva OS (workspaces + pricing_procedures)
-    //    do usuário logado no mesmo banco Supabase!
-    if (currentUser.accessToken) {
+    //    pelo e-mail do usuário logado no mesmo banco Supabase!
+    if (currentUser.email || currentUser.accessToken) {
       fetchEvaOsPricingContexts(currentUser).then((pricingRes) => {
         if (pricingRes?.ok && Array.isArray(pricingRes.contexts) && pricingRes.contexts.length > 0) {
           const existingActive = local?.pricingConfig?.activeContextId;
@@ -421,7 +421,7 @@ export function AppProvider({ children }) {
         }
       });
     }
-  }, [currentUser?.id, currentUser?.clinicOwnerId, currentUser?.accessToken]);
+  }, [currentUser?.id, currentUser?.email, currentUser?.clinicOwnerId, currentUser?.accessToken]);
 
   // Salva no localStorage desta máquina e sincroniza na nuvem central para todas as outras máquinas
   useEffect(() => {

@@ -1,7 +1,7 @@
 // Serviço de integração inteligente de Tratamentos & Precificação do Eva OS.
 // Cruza automaticamente os contextos de precificação do usuário logado no Eva OS (evaOsSupabase).
 
-import { EVA_OS_URL, EVA_OS_ANON } from '../lib/supabase';
+import { EVA_OS_URL, EVA_OS_ANON, evaOsSupabase } from '../lib/supabase';
 import { PROCEDURES } from '../lib/dental';
 
 const CONTEXT_TABLE_CANDIDATES = [
@@ -205,7 +205,93 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
     };
   }
 
-  const token = currentUser.accessToken;
+  const emailClean = String(currentUser.email || '').trim().toLowerCase();
+
+  // 0. PRIORIDADE MÁXIMA: RPC SECURITY DEFINER no Supabase compartilhado buscando direto pelo e-mail do usuário logado!
+  //    Funciona mesmo sem JWT fresco (ex.: login por Conta Clinic ou Membro da Equipe).
+  if (emailClean) {
+    try {
+      const { data: rpcData, error: rpcErr } = await evaOsSupabase.rpc('get_eva_pricing_by_email', {
+        _email: emailClean,
+      });
+      if (!rpcErr && rpcData?.found) {
+        const wsList = Array.isArray(rpcData.workspaces) ? rpcData.workspaces : [];
+        const procList = Array.isArray(rpcData.procedures) ? rpcData.procedures : [];
+        const catList = Array.isArray(rpcData.categories) ? rpcData.categories : [];
+
+        const catMap = new Map();
+        catList.forEach((c) => {
+          if (c?.id) catMap.set(String(c.id), pickStr(c, ['name', 'nome', 'title', 'label'], 'Clínica Geral'));
+        });
+
+        const ctxMap = new Map();
+        wsList.forEach((w, idx) => {
+          const id = String(w.id || `ws_${idx}`);
+          const name = pickStr(w, ['name', 'nome', 'title', 'titulo'], `Contexto ${idx + 1}`);
+          ctxMap.set(id, {
+            id,
+            name,
+            description: pickStr(w, ['description', 'descricao', 'type', 'tipo']),
+            sourceTable: 'workspaces',
+            updatedAt: w.updated_at || w.created_at || new Date().toISOString(),
+            items: [],
+          });
+        });
+
+        procList.forEach((row, idx) => {
+          const wsId = pickStr(row, ['workspace_id', 'context_id', 'pricing_context_id']) || 'ws_default';
+          if (!ctxMap.has(wsId)) {
+            ctxMap.set(wsId, {
+              id: wsId,
+              name: wsList[0] ? pickStr(wsList[0], ['name', 'nome'], 'Precificação Eva OS') : 'Precificação Eva OS',
+              description: 'Sincronizado automaticamente do Eva OS pelo seu e-mail',
+              sourceTable: 'pricing_procedures',
+              updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
+              items: [],
+            });
+          }
+          const enriched =
+            row.category_id && !row.category && catMap.has(String(row.category_id))
+              ? { ...row, category: catMap.get(String(row.category_id)) }
+              : row;
+          const proc = normalizeProcedure(enriched, wsId, ctxMap.get(wsId).name, idx);
+          if (proc) ctxMap.get(wsId).items.push(proc);
+        });
+
+        const rpcContexts = [...ctxMap.values()].filter((c) => c.items.length > 0 || wsList.length > 0);
+        if (rpcContexts.length > 0) {
+          return {
+            ok: true,
+            isDemo: false,
+            requiresEvaLogin: false,
+            contexts: rpcContexts,
+            discoveredTables: ['workspaces', 'pricing_procedures', 'categories'],
+          };
+        }
+      }
+    } catch (err) {
+      console.info('[EvaOS Pricing] RPC get_eva_pricing_by_email ainda não ativa, usando REST JWT:', err?.message);
+    }
+  }
+
+  let token = currentUser.accessToken;
+  // Tenta renovar o token do Eva OS automaticamente se houver refreshToken
+  if (!token && currentUser.refreshToken) {
+    try {
+      const refRes = await fetch(`${EVA_OS_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { apikey: EVA_OS_ANON, 'content-type': 'application/json' },
+        body: JSON.stringify({ refresh_token: currentUser.refreshToken }),
+      });
+      if (refRes.ok) {
+        const refData = await refRes.json();
+        if (refData?.access_token) token = refData.access_token;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   const headers = {
     apikey: EVA_OS_ANON,
     Authorization: `Bearer ${token || EVA_OS_ANON}`,

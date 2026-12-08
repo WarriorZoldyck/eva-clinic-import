@@ -128,6 +128,7 @@ export async function loginWithEvaOS(email, password) {
       evaPlan: planId,
       isDemo: false,
       accessToken: session.access_token,
+      refreshToken: session.refresh_token || null,
     };
 
     return { success: true, user: clinicUser, session };
