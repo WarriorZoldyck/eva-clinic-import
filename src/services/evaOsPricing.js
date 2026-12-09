@@ -217,8 +217,10 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
       });
       if (!rpcErr && rpcData?.found) {
         const companyList = Array.isArray(rpcData.companies) ? rpcData.companies : [];
-        const wsList = Array.isArray(rpcData.workspaces) ? rpcData.workspaces : [];
-        const procList = Array.isArray(rpcData.procedures) ? rpcData.procedures : [];
+        const v2Configs = Array.isArray(rpcData.v2_configurations) ? rpcData.v2_configurations : [];
+        const v2Procs = Array.isArray(rpcData.v2_procedures) ? rpcData.v2_procedures : [];
+        const v1Procs = Array.isArray(rpcData.procedures) ? rpcData.procedures : [];
+        const procList = v2Procs.length > 0 ? v2Procs : v1Procs;
         const catList = Array.isArray(rpcData.categories) ? rpcData.categories : [];
 
         const catMap = new Map();
@@ -226,6 +228,15 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
           if (c?.id) catMap.set(String(c.id), pickStr(c, ['name', 'nome', 'title', 'label'], 'Clínica Geral'));
         });
 
+        // Mapeia configuration_id -> company_id quando existir em pricing_v2_configurations
+        const configToCompany = new Map();
+        v2Configs.forEach((cfg) => {
+          if (cfg?.id && cfg?.company_id) {
+            configToCompany.set(String(cfg.id), String(cfg.company_id));
+          }
+        });
+
+        // Somente contextos de empresa (companies) — nunca workspaces pessoais
         const ctxMap = new Map();
         companyList.forEach((co, idx) => {
           const id = String(co.id || `co_${idx}`);
@@ -233,59 +244,41 @@ export async function fetchEvaOsPricingContexts(currentUser, options = {}) {
           ctxMap.set(id, {
             id,
             name,
-            description: pickStr(co, ['description', 'descricao', 'segment', 'cnpj']),
+            description: pickStr(co, ['description', 'descricao', 'cnpj'], 'Contexto Empresa (Eva OS)'),
             sourceTable: 'companies',
             updatedAt: co.updated_at || co.created_at || new Date().toISOString(),
             items: [],
           });
         });
 
-        wsList.forEach((w, idx) => {
-          const id = String(w.id || `ws_${idx}`);
-          if (ctxMap.has(id)) return;
-          const name = pickStr(w, ['name', 'nome', 'title', 'titulo'], `Workspace ${idx + 1}`);
-          ctxMap.set(id, {
-            id,
-            name,
-            description: pickStr(w, ['description', 'descricao', 'type', 'tipo']),
-            sourceTable: 'workspaces',
-            updatedAt: w.updated_at || w.created_at || new Date().toISOString(),
-            items: [],
-          });
-        });
-
         procList.forEach((row, idx) => {
-          const explicitCtxId = pickStr(row, ['company_id', 'workspace_id', 'context_id', 'pricing_context_id']);
-          const ctxId = explicitCtxId || 'eva_user_pricing';
-          if (!ctxMap.has(ctxId)) {
-            ctxMap.set(ctxId, {
-              id: ctxId,
-              name: explicitCtxId ? 'Precificação Eva OS' : 'Tabela de Precificação Eva OS (Conta)',
-              description: 'Procedimentos precificados vinculados diretamente à sua conta Eva OS',
-              sourceTable: 'pricing_procedures',
-              updatedAt: row.updated_at || row.created_at || new Date().toISOString(),
-              items: [],
-            });
-          }
+          const explicitCtxId =
+            pickStr(row, ['company_id', 'context_id', 'pricing_context_id']) ||
+            (row.configuration_id ? configToCompany.get(String(row.configuration_id)) : '');
+          const targetIds =
+            explicitCtxId && ctxMap.has(explicitCtxId)
+              ? [explicitCtxId]
+              : [...ctxMap.keys()];
           const enriched =
             row.category_id && !row.category && catMap.has(String(row.category_id))
               ? { ...row, category: catMap.get(String(row.category_id)) }
               : row;
-          const proc = normalizeProcedure(enriched, ctxId, ctxMap.get(ctxId).name, idx);
-          if (proc) ctxMap.get(ctxId).items.push(proc);
+          targetIds.forEach((cid) => {
+            const proc = normalizeProcedure(enriched, cid, ctxMap.get(cid).name, idx);
+            if (proc) ctxMap.get(cid).items.push(proc);
+          });
         });
 
-        // Mostra contextos que têm procedimentos (ou todas as empresas/workspaces se ainda não tiver procedimentos)
-        const allCtxs = [...ctxMap.values()];
-        const withItems = allCtxs.filter((c) => c.items.length > 0);
-        const rpcContexts = withItems.length > 0 ? withItems : allCtxs;
+        const allCompanies = [...ctxMap.values()];
+        const withItems = allCompanies.filter((c) => c.items.length > 0);
+        const rpcContexts = withItems.length > 0 ? withItems : allCompanies;
         if (rpcContexts.length > 0) {
           return {
             ok: true,
             isDemo: false,
             requiresEvaLogin: false,
             contexts: rpcContexts,
-            discoveredTables: ['companies', 'workspaces', 'pricing_procedures', 'categories'],
+            discoveredTables: ['companies', 'pricing_v2_procedures', 'pricing_v2_configurations'],
           };
         }
       }
