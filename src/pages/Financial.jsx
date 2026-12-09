@@ -2,42 +2,101 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../store/AppContext';
 import { BRL, fmtDate, todayISO, uid } from '../lib/utils';
 import {
+  downloadFinancialCsv,
+  downloadFinancialXlsx,
+  formatPaymentMethod,
+  isCardMethod,
+} from '../lib/exportFinancial';
+import {
   DollarSign,
-  TrendingUp,
-  TrendingDown,
-  Calendar,
-  CheckCircle,
   Plus,
-  Filter,
   UserCheck,
-  CreditCard,
-  PieChart as PieIcon,
   X,
+  Download,
+  FileSpreadsheet,
+  Calendar,
 } from 'lucide-react';
+
+const BANK_ACCOUNTS = [
+  'Itaú',
+  'Banco do Brasil',
+  'Bradesco',
+  'Santander',
+  'Nubank PJ',
+  'Banco Inter',
+  'Sicoob',
+  'Sicredi',
+  'Caixa da Clínica',
+];
+
+const CARD_TERMINALS = [
+  'Stone',
+  'Cielo',
+  'Rede',
+  'PagBank / PagSeguro',
+  'Getnet',
+  'Mercado Pago',
+  'SumUp',
+  'Outra maquininha',
+];
+
+function firstDayOfMonthISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function daysAgoISO(days) {
+  const d = new Date(Date.now() - days * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export default function Financial() {
   const { state, dispatch, toast } = useApp();
   const [activeTab, setActiveTab] = useState('transactions'); // 'transactions' | 'commissions'
   const [filterType, setFilterType] = useState('all'); // 'all' | 'receita' | 'despesa'
   const [filterStatus, setFilterStatus] = useState('all'); // 'all' | 'pago' | 'pendente'
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
   const [newTxModal, setNewTxModal] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Form de nova transação
   const [txType, setTxType] = useState('receita');
   const [txDesc, setTxDesc] = useState('');
   const [txAmount, setTxAmount] = useState('');
   const [txCategory, setTxCategory] = useState('Procedimentos');
+  const [txAccount, setTxAccount] = useState('Itaú');
   const [txMethod, setTxMethod] = useState('Pix');
+  const [txCardName, setTxCardName] = useState('');
+  const [txTerminal, setTxTerminal] = useState('Stone');
+  const [txFeePercent, setTxFeePercent] = useState('');
   const [txDate, setTxDate] = useState(todayISO());
 
-  // Cálculos consolidados
+  const showCardDetails = isCardMethod(txMethod);
+  const showTerminalAndFee = txType === 'receita' && showCardDetails;
+
+  // Transações filtradas por tipo, status e período
+  const filteredTx = useMemo(() => {
+    return state.transactions.filter((t) => {
+      if (filterType !== 'all' && t.type !== filterType) return false;
+      if (filterStatus !== 'all' && t.status !== filterStatus) return false;
+      const txIso = String(t.date || t.dueDate || '').slice(0, 10);
+      if (dateFrom && txIso && txIso < dateFrom) return false;
+      if (dateTo && txIso && txIso > dateTo) return false;
+      return true;
+    });
+  }, [state.transactions, filterType, filterStatus, dateFrom, dateTo]);
+
+  // Cálculos consolidados (respeitando o período filtrado)
   const totals = useMemo(() => {
     let income = 0;
     let expense = 0;
     let pendingIncome = 0;
     let pendingExpense = 0;
 
-    state.transactions.forEach((t) => {
+    filteredTx.forEach((t) => {
       if (t.type === 'receita') {
         if (t.status === 'pago') income += t.amount;
         else pendingIncome += t.amount;
@@ -54,12 +113,11 @@ export default function Financial() {
       pendingIncome,
       pendingExpense,
     };
-  }, [state.transactions]);
+  }, [filteredTx]);
 
   // Cálculo de Comissões por Dentista
   const commissions = useMemo(() => {
     return state.professionals.map((prof) => {
-      // Procedimentos realizados nos planos vinculados a esse dentista
       let gross = 0;
       state.plans
         .filter((p) => p.professionalId === prof.id)
@@ -80,15 +138,6 @@ export default function Financial() {
     });
   }, [state.professionals, state.plans]);
 
-  // Transações filtradas
-  const filteredTx = useMemo(() => {
-    return state.transactions.filter((t) => {
-      if (filterType !== 'all' && t.type !== filterType) return false;
-      if (filterStatus !== 'all' && t.status !== filterStatus) return false;
-      return true;
-    });
-  }, [state.transactions, filterType, filterStatus]);
-
   const handleCreateTx = (e) => {
     e.preventDefault();
     if (!txDesc.trim() || !txAmount) {
@@ -96,22 +145,33 @@ export default function Financial() {
       return;
     }
 
+    const amountNum = parseFloat(txAmount) || 0;
+    const feePct = showTerminalAndFee ? parseFloat(String(txFeePercent).replace(',', '.')) || 0 : 0;
+    const feeAmt = feePct > 0 ? Math.round(amountNum * (feePct / 100) * 100) / 100 : 0;
+
     const tx = {
       id: uid('tx'),
       type: txType,
       description: txDesc.trim(),
       category: txCategory,
-      amount: parseFloat(txAmount),
+      bankAccount: txAccount,
+      amount: amountNum,
       date: txDate,
       dueDate: txDate,
       status: 'pago',
       method: txMethod,
+      cardName: showCardDetails ? txCardName.trim() : '',
+      terminal: showTerminalAndFee ? txTerminal : '',
+      feePercent: feePct,
+      feeAmount: feeAmt,
     };
 
     dispatch({ type: 'ADD_TX', tx });
     setNewTxModal(false);
     setTxDesc('');
     setTxAmount('');
+    setTxCardName('');
+    setTxFeePercent('');
     toast('Lançamento financeiro registrado com sucesso!');
   };
 
@@ -120,17 +180,59 @@ export default function Financial() {
     toast('Baixa efetuada com sucesso!');
   };
 
+  const handleExportXlsx = async () => {
+    if (filteredTx.length === 0) {
+      toast('Nenhum lançamento encontrado no período selecionado para exportar.');
+      return;
+    }
+    setExporting(true);
+    try {
+      await downloadFinancialXlsx(filteredTx, {
+        clinicName: state.clinicName,
+        dateFrom,
+        dateTo,
+      });
+      toast(`Excel (.xlsx) exportado com ${filteredTx.length} lançamentos!`);
+      setExportModalOpen(false);
+    } catch {
+      toast('Erro ao gerar o arquivo Excel (.xlsx).');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (filteredTx.length === 0) {
+      toast('Nenhum lançamento encontrado no período selecionado para exportar.');
+      return;
+    }
+    downloadFinancialCsv(filteredTx, {
+      clinicName: state.clinicName,
+      dateFrom,
+      dateTo,
+    });
+    toast(`CSV exportado com ${filteredTx.length} lançamentos!`);
+    setExportModalOpen(false);
+  };
+
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>Gestão Financeira & Comissões</h1>
           <p>
-            Controle de fluxo de caixa, conciliação de parcelas e repasse automático de profissionais.
+            Controle de fluxo de caixa, conciliação de parcelas, taxas de maquininha e exportação em Excel (.xlsx).
           </p>
         </div>
 
-        <div className="actions">
+        <div className="actions row wrap" style={{ gap: 8 }}>
+          <button
+            className="btn"
+            onClick={() => setExportModalOpen(true)}
+            id="btn-open-export-financial"
+          >
+            <Download size={15} /> Exportar Lançamentos (.xlsx / .csv)
+          </button>
           <button className="btn btn-primary" onClick={() => setNewTxModal(true)} id="btn-new-tx">
             <Plus size={16} /> Novo Lançamento
           </button>
@@ -168,7 +270,9 @@ export default function Financial() {
             Saldo Operacional Líquido
           </span>
           <div className="kpi-value">{BRL(totals.balance)}</div>
-          <span className="badge b-ok small mt">Fluxo Positivo</span>
+          <span className="badge b-ok small mt">
+            {dateFrom || dateTo ? 'Período filtrado' : 'Fluxo Geral'}
+          </span>
         </div>
 
         <div className="card kpi" style={{ '--glow': '#7c5cff' }}>
@@ -178,7 +282,9 @@ export default function Financial() {
           <div className="kpi-value">
             {BRL(commissions.reduce((s, c) => s + c.netCommission, 0))}
           </div>
-          <span className="small faint mt display-block">4 cirurgiões-dentistas</span>
+          <span className="small faint mt display-block">
+            {state.professionals.length} cirurgiões-dentistas
+          </span>
         </div>
       </div>
 
@@ -201,8 +307,8 @@ export default function Financial() {
       {/* Aba 1: Lançamentos */}
       {activeTab === 'transactions' && (
         <div className="card">
-          <div className="card-head">
-            <div className="row wrap">
+          <div className="card-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
               <div className="seg">
                 <button className={filterType === 'all' ? 'on' : ''} onClick={() => setFilterType('all')}>
                   Todos
@@ -226,11 +332,56 @@ export default function Financial() {
                   Pendentes
                 </button>
               </div>
+
+              {/* Filtro de período */}
+              <div className="row" style={{ gap: 6 }}>
+                <Calendar size={14} color="var(--text-3)" />
+                <input
+                  type="date"
+                  className="input"
+                  style={{ padding: '5px 8px', width: 138 }}
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  title="Data inicial"
+                />
+                <span className="small faint">até</span>
+                <input
+                  type="date"
+                  className="input"
+                  style={{ padding: '5px 8px', width: 138 }}
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  title="Data final"
+                />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-ghost"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
             </div>
 
-            <span className="small muted">
-              <b>{filteredTx.length}</b> lançamentos listados
-            </span>
+            <div className="row" style={{ gap: 8 }}>
+              <span className="small muted">
+                <b>{filteredTx.length}</b> lançamentos
+              </span>
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={handleExportXlsx}
+                disabled={exporting}
+                title="Exportar exatamente o período filtrado em Excel (.xlsx)"
+              >
+                <FileSpreadsheet size={13} /> Excel (.xlsx)
+              </button>
+            </div>
           </div>
 
           <div className="table-wrap">
@@ -240,54 +391,80 @@ export default function Financial() {
                   <th>Tipo</th>
                   <th>Descrição</th>
                   <th>Categoria</th>
-                  <th>Forma</th>
-                  <th>Data / Vencimento</th>
+                  <th>Conta / Banco</th>
+                  <th>Método</th>
+                  <th>Maquininha / Taxa</th>
+                  <th>Data</th>
                   <th>Valor</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'right' }}>Ação</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredTx.slice(0, 30).map((tx) => (
-                  <tr key={tx.id}>
-                    <td>
-                      <span
-                        className={`badge small ${tx.type === 'receita' ? 'b-ok' : 'b-danger'}`}
-                      >
-                        {tx.type === 'receita' ? '+ Receita' : '- Despesa'}
-                      </span>
-                    </td>
-                    <td>
-                      <b>{tx.description}</b>
-                    </td>
-                    <td className="small faint">{tx.category}</td>
-                    <td className="small">{tx.method || 'Pix'}</td>
-                    <td className="small mono">{fmtDate(tx.date || tx.dueDate)}</td>
-                    <td>
-                      <b
-                        style={{
-                          color: tx.type === 'receita' ? 'var(--brand)' : 'var(--danger)',
-                        }}
-                      >
-                        {BRL(tx.amount)}
-                      </b>
-                    </td>
-                    <td>
-                      <span className={`badge small ${tx.status === 'pago' ? 'b-ok' : 'b-warn'}`}>
-                        {tx.status === 'pago' ? 'Quitado' : 'Pendente'}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {tx.status !== 'pago' ? (
-                        <button className="btn btn-ok btn-xs" onClick={() => handlePay(tx.id)}>
-                          Dar Baixa
-                        </button>
-                      ) : (
-                        <span className="small faint">Confirmado</span>
-                      )}
+                {filteredTx.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="empty">
+                      Nenhum lançamento encontrado neste período/filtro.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredTx.slice(0, 60).map((tx) => {
+                    const isRecCard = tx.type === 'receita' && isCardMethod(tx.method);
+                    return (
+                      <tr key={tx.id}>
+                        <td>
+                          <span
+                            className={`badge small ${tx.type === 'receita' ? 'b-ok' : 'b-danger'}`}
+                          >
+                            {tx.type === 'receita' ? '+ Receita' : '- Despesa'}
+                          </span>
+                        </td>
+                        <td>
+                          <b>{tx.description}</b>
+                        </td>
+                        <td className="small faint">{tx.category}</td>
+                        <td className="small">{tx.bankAccount || tx.account || 'Conta Principal'}</td>
+                        <td className="small">
+                          <b>{formatPaymentMethod(tx)}</b>
+                        </td>
+                        <td className="small faint">
+                          {isRecCard && (tx.terminal || tx.feePercent > 0) ? (
+                            <>
+                              {tx.terminal || 'Cartão'}
+                              {tx.feePercent > 0 ? ` · ${tx.feePercent}% (${BRL(tx.feeAmount || 0)})` : ''}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="small mono">{fmtDate(tx.date || tx.dueDate)}</td>
+                        <td>
+                          <b
+                            style={{
+                              color: tx.type === 'receita' ? 'var(--brand)' : 'var(--danger)',
+                            }}
+                          >
+                            {BRL(tx.amount)}
+                          </b>
+                        </td>
+                        <td>
+                          <span className={`badge small ${tx.status === 'pago' ? 'b-ok' : 'b-warn'}`}>
+                            {tx.status === 'pago' ? 'Quitado' : 'Pendente'}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {tx.status !== 'pago' ? (
+                            <button className="btn btn-ok btn-xs" onClick={() => handlePay(tx.id)}>
+                              Dar Baixa
+                            </button>
+                          ) : (
+                            <span className="small faint">Confirmado</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -375,10 +552,127 @@ export default function Financial() {
         </div>
       )}
 
+      {/* Modal de Exportação de Lançamentos (.xlsx / .csv) */}
+      {exportModalOpen && (
+        <div className="modal-backdrop" onClick={() => setExportModalOpen(false)}>
+          <div className="modal" style={{ maxWidth: 540 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <FileSpreadsheet size={18} color="var(--brand)" />
+                  Exportar Extrato de Lançamentos
+                </h3>
+                <span className="small faint">
+                  Exporta exatamente os lançamentos do período filtrado com Conta/Banco, Método (Cartão), Maquininha e Taxa.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => setExportModalOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="modal-body col" style={{ gap: 14 }}>
+              <div className="row wrap" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    setDateFrom(firstDayOfMonthISO());
+                    setDateTo(todayISO());
+                  }}
+                >
+                  Este mês
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    setDateFrom(daysAgoISO(30));
+                    setDateTo(todayISO());
+                  }}
+                >
+                  Últimos 30 dias
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                >
+                  Todo o período
+                </button>
+              </div>
+
+              <div className="grid g-2">
+                <div className="field">
+                  <label>Data Inicial</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>Data Final</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div
+                className="card"
+                style={{ padding: 12, background: 'var(--surface-2)', fontSize: 12.5 }}
+              >
+                <div>
+                  <b>{filteredTx.length}</b> lançamento(s) encontrado(s) no período selecionado.
+                </div>
+                <div className="small faint" style={{ marginTop: 4 }}>
+                  Colunas incluídas: <b>Data</b>, <b>Tipo</b>, <b>Descrição</b>, <b>Categoria</b>,{' '}
+                  <b>Conta / Banco</b>, <b>Método (Pagamento / Recebimento + Cartão)</b>,{' '}
+                  <b>Maquininha</b>, <b>Taxa (%)</b>, <b>Taxa (R$)</b>, <b>Valor Bruto</b>,{' '}
+                  <b>Valor Líquido</b> e <b>Status</b>.
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-foot" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" className="btn" onClick={() => setExportModalOpen(false)}>
+                Cancelar
+              </button>
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn" onClick={handleExportCsv}>
+                  <Download size={14} /> CSV (.csv)
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleExportXlsx}
+                  disabled={exporting}
+                  id="btn-confirm-export-xlsx"
+                >
+                  <FileSpreadsheet size={15} /> {exporting ? 'Gerando...' : 'Exportar Excel (.xlsx)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Nova Transação */}
       {newTxModal && (
         <div className="modal-backdrop" onClick={() => setNewTxModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
             <form onSubmit={handleCreateTx}>
               <div className="modal-head">
                 <h3>Novo Lançamento Financeiro</h3>
@@ -391,7 +685,7 @@ export default function Financial() {
                 </button>
               </div>
 
-              <div className="modal-body">
+              <div className="modal-body col" style={{ gap: 12 }}>
                 <div className="field">
                   <label>Tipo de Movimentação:</label>
                   <div className="seg" style={{ width: '100%' }}>
@@ -439,9 +733,35 @@ export default function Financial() {
                       required
                     />
                   </div>
+                  <div className="field">
+                    <label>Data:</label>
+                    <input
+                      type="date"
+                      className="input"
+                      value={txDate}
+                      onChange={(e) => setTxDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid g-2">
+                  <div className="field">
+                    <label>Conta / Banco:</label>
+                    <select
+                      className="select"
+                      value={txAccount}
+                      onChange={(e) => setTxAccount(e.target.value)}
+                    >
+                      {BANK_ACCOUNTS.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
                   <div className="field">
-                    <label>Forma de Pagamento:</label>
+                    <label>Método (Pagamento / Recebimento):</label>
                     <select
                       className="select"
                       value={txMethod}
@@ -452,9 +772,61 @@ export default function Financial() {
                       <option value="Cartão de débito">Cartão de Débito</option>
                       <option value="Boleto">Boleto Bancário</option>
                       <option value="Dinheiro">Dinheiro</option>
+                      <option value="Transferência">Transferência (TED/DOC)</option>
                     </select>
                   </div>
                 </div>
+
+                {/* Qual cartão (exibido apenas quando método é Cartão de Crédito ou Débito) */}
+                {showCardDetails && (
+                  <div className="field">
+                    <label>Qual Cartão (Bandeira / Nome):</label>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder={
+                        txType === 'receita'
+                          ? 'Ex.: Visa Crédito 3x, Mastercard Débito...'
+                          : 'Ex.: Nubank PJ, Itaú Corp Final 4821...'
+                      }
+                      value={txCardName}
+                      onChange={(e) => setTxCardName(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                {/* Maquininha e Taxa (exibidos SOMENTE para Recebimento em Cartão) */}
+                {showTerminalAndFee && (
+                  <div className="grid g-2">
+                    <div className="field">
+                      <label>Maquininha de Recebimento:</label>
+                      <select
+                        className="select"
+                        value={txTerminal}
+                        onChange={(e) => setTxTerminal(e.target.value)}
+                      >
+                        {CARD_TERMINALS.map((term) => (
+                          <option key={term} value={term}>
+                            {term}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Taxa da Maquininha (%):</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="30"
+                        className="input"
+                        placeholder="Ex.: 2.99"
+                        value={txFeePercent}
+                        onChange={(e) => setTxFeePercent(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="field">
                   <label>Categoria:</label>
