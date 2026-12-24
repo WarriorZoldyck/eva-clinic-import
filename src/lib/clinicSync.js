@@ -1,4 +1,4 @@
-import { evaOsSupabase } from './supabase';
+import { evaOsSupabase, clinicSupabase } from './supabase';
 import { createCleanState } from '../store/AppContext';
 import { PROCEDURES } from './dental';
 import { colorFor } from './utils';
@@ -10,15 +10,23 @@ import { colorFor } from './utils';
  * persistam e sejam idênticos em qualquer máquina ou navegador.
  */
 
-// Debounce helper para evitar sobrecarga de requisições durante digitação
-let syncTimer = null;
+async function readAll(table, userId) {
+  const rows = [];
+  for (;;) {
+    const result = await evaOsSupabase.from(table).select('*').eq('clinic_user_id', userId)
+      .order('id').range(rows.length, rows.length + 499);
+    if (result.error) return result;
+    if (!result.data.length) return { data: rows, error: null };
+    rows.push(...result.data);
+  }
+}
 
 /**
  * Busca todos os dados da clínica do usuário na nuvem
  * @param {string} userId UUID do usuário em clinic_users
  * @returns {Promise<object|null>} Estado completo da clínica ou null se for usuário novo sem registros
  */
-export async function fetchCloudClinicData(userId, user) {
+async function fetchLegacyClinicData(userId, user) {
   if (!userId || userId === 'usr_admin') return null;
 
   try {
@@ -33,16 +41,19 @@ export async function fetchCloudClinicData(userId, user) {
       docRes,
       userRes,
     ] = await Promise.all([
-      evaOsSupabase.from('clinic_patients').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_appointments').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_treatment_plans').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_odontograms').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_transactions').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_inventory').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_evolutions').select('*').eq('clinic_user_id', userId),
-      evaOsSupabase.from('clinic_documents').select('*').eq('clinic_user_id', userId),
+      readAll('clinic_patients', userId),
+      readAll('clinic_appointments', userId),
+      readAll('clinic_treatment_plans', userId),
+      readAll('clinic_odontograms', userId),
+      readAll('clinic_transactions', userId),
+      readAll('clinic_inventory', userId),
+      readAll('clinic_evolutions', userId),
+      readAll('clinic_documents', userId),
       evaOsSupabase.from('clinic_users').select('*').eq('id', userId).maybeSingle(),
     ]);
+
+    const failed = [patientsRes, apptsRes, plansRes, odontoRes, txRes, invRes, evoRes, docRes, userRes].find((res) => res.error);
+    if (failed) throw new Error('Não foi possível recuperar os registros anteriores do Eva OS. Tente novamente.');
 
     // Verifica se há ao menos pacientes ou registros salvos na nuvem
     const hasData =
@@ -51,7 +62,9 @@ export async function fetchCloudClinicData(userId, user) {
       (plansRes.data && plansRes.data.length > 0) ||
       (odontoRes.data && odontoRes.data.length > 0) ||
       (txRes.data && txRes.data.length > 0) ||
-      (invRes.data && invRes.data.length > 0);
+      (invRes.data && invRes.data.length > 0) ||
+      (evoRes.data && evoRes.data.length > 0) ||
+      (docRes.data && docRes.data.length > 0);
 
     const clinicUser = userRes.data || {};
     const baseClean = createCleanState({
@@ -221,190 +234,40 @@ export async function fetchCloudClinicData(userId, user) {
       surgicalGuides: [],
     };
   } catch (err) {
-    console.warn('Erro ao carregar dados da nuvem:', err);
-    return null;
+    throw err;
   }
 }
 
-/**
- * Salva o estado da clínica na nuvem com debounce para máxima performance
- */
-export function queueCloudSync(userId, state) {
-  if (!userId || userId === 'usr_admin') return;
-
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
-    saveClinicDataToCloud(userId, state);
-  }, 1200);
-}
-
-/**
- * Executa a sincronização completa das tabelas no Supabase Central
- */
-export async function saveClinicDataToCloud(userId, state) {
-  if (!userId || userId === 'usr_admin' || !state) return;
-
-  try {
-    // 1. Pacientes
-    if (Array.isArray(state.patients) && state.patients.length > 0) {
-      const patientRows = state.patients.map((p) => ({
-        id: p.id,
-        clinic_user_id: userId,
-        name: p.name,
-        gender: p.gender || null,
-        birth_date: p.birthDate || null,
-        cpf: p.cpf || null,
-        phone: p.phone || null,
-        email: p.email || null,
-        insurance: p.insurance || 'Particular',
-        address: p.address || {},
-        allergies: p.allergies || [],
-        conditions: p.conditions || [],
-        notes: p.notes || null,
-        tags: p.tags || [],
-        updated_at: new Date().toISOString(),
-      }));
-      await evaOsSupabase.from('clinic_patients').upsert(patientRows);
+// All new writes use one private Cloud snapshot, not lossy table projections.
+export function createClinicRepository(user) {
+  async function request(operation, data, revision) {
+    const source = user.accessToken ? 'eva' : 'clinic';
+    const client = source === 'eva' ? evaOsSupabase : clinicSupabase;
+    let { data: auth } = await client.auth.getSession();
+    if (!auth.session && source === 'eva' && user.refreshToken) {
+      const restored = await client.auth.setSession({ access_token: user.accessToken, refresh_token: user.refreshToken });
+      auth = restored.data;
     }
-
-    // 2. Agendamentos
-    if (Array.isArray(state.appointments) && state.appointments.length > 0) {
-      const apptRows = state.appointments.map((a) => {
-        const matchedProc = a.procedureId
-          ? PROCEDURES.find((pr) => pr.id === a.procedureId)
-          : PROCEDURES.find((pr) => pr.name === a.procedure);
-        return {
-          id: a.id,
-          clinic_user_id: userId,
-          patient_id: a.patientId,
-          professional_id: a.professionalId || 'pr_main',
-          chair: a.chair || 'Cadeira 1',
-          date: a.date,
-          time: a.start || a.time || '08:00',
-          duration: a.duration || 30,
-          procedure_id: matchedProc?.id || a.procedureId || null,
-          status: a.status || 'agendado',
-          confirmed: Boolean(a.confirmed || a.status === 'confirmado'),
-          notes: a.notes || null,
-          updated_at: new Date().toISOString(),
-        };
-      });
-      await evaOsSupabase.from('clinic_appointments').upsert(apptRows);
+    const session = auth.session;
+    if (!session || session.user.id !== user.id) {
+      throw new Error('Entre novamente com sua conta Eva OS ou Eva Clinic para sincronizar.');
     }
-
-    // 3. Planos de Tratamento
-    if (Array.isArray(state.plans) && state.plans.length > 0) {
-      const planRows = state.plans.map((pl) => ({
-        id: pl.id,
-        clinic_user_id: userId,
-        patient_id: pl.patientId,
-        professional_id: pl.professionalId || 'pr_main',
-        title: pl.title,
-        status: pl.status || 'rascunho',
-        discount: pl.discount || 0,
-        installments: pl.installments || 1,
-        method: pl.method || 'Pix',
-        items: pl.items || [],
-        approved_at: pl.approvedAt || null,
-        updated_at: new Date().toISOString(),
-      }));
-      await evaOsSupabase.from('clinic_treatment_plans').upsert(planRows);
+    const { data: result, error } = await clinicSupabase.functions.invoke('clinic-sync', {
+      body: { operation, source, token: session.access_token, workspaceId: user.clinicOwnerId || user.id,
+        ...(operation === 'write' ? { data, revision } : {}) },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (error) {
+      let detail;
+      try { detail = await error.context?.json(); } catch { /* network failure */ }
+      throw new Error(detail?.error || 'Não foi possível conectar. Seus dados permanecem nesta máquina.');
     }
-
-    // 4. Odontograma: serializa entradas e salva
-    if (state.odontogram && typeof state.odontogram === 'object') {
-      const odontoRows = [];
-      Object.entries(state.odontogram).forEach(([patientId, teeth]) => {
-        if (!teeth || typeof teeth !== 'object') return;
-        Object.entries(teeth).forEach(([tooth, entries]) => {
-          if (!Array.isArray(entries)) return;
-          entries.forEach((e) => {
-            odontoRows.push({
-              clinic_user_id: userId,
-              patient_id: patientId,
-              tooth: String(tooth),
-              condition: e.condition,
-              faces: e.faces || [],
-              status: e.status || 'planejado',
-              date: e.date || new Date().toISOString().slice(0, 10),
-              item_id: e.itemId || null,
-              notes: e.notes || null,
-            });
-          });
-        });
-      });
-
-      if (odontoRows.length > 0) {
-        // Limpa anteriores do usuário e insere atualizados
-        await evaOsSupabase.from('clinic_odontograms').delete().eq('clinic_user_id', userId);
-        await evaOsSupabase.from('clinic_odontograms').insert(odontoRows);
-      }
-    }
-
-    // 5. Transações Financeiras
-    if (Array.isArray(state.transactions) && state.transactions.length > 0) {
-      const txRows = state.transactions.map((t) => ({
-        id: t.id,
-        clinic_user_id: userId,
-        type: t.type || 'receita',
-        description: t.description || 'Consulta Odontológica',
-        category: t.category || 'Geral',
-        amount: Number(t.amount) || 0,
-        date: t.date || new Date().toISOString().slice(0, 10),
-        due_date: t.dueDate || t.date || new Date().toISOString().slice(0, 10),
-        status: t.status || 'pendente',
-        method: t.method || 'Pix',
-        patient_id: t.patientId || null,
-        plan_id: t.planId || null,
-      }));
-      await evaOsSupabase.from('clinic_transactions').upsert(txRows);
-    }
-
-    // 6. Estoque
-    if (Array.isArray(state.inventory) && state.inventory.length > 0) {
-      const invRows = state.inventory.map((i) => ({
-        id: i.id,
-        clinic_user_id: userId,
-        name: i.name,
-        category: i.category,
-        qty: i.qty ?? 0,
-        min: i.min ?? 5,
-        unit: i.unit || 'unidade',
-        cost: Number(i.cost) || 0,
-        supplier: i.supplier || null,
-        updated_at: new Date().toISOString(),
-      }));
-      await evaOsSupabase.from('clinic_inventory').upsert(invRows);
-    }
-
-    // 7. Evoluções
-    if (Array.isArray(state.evolutions) && state.evolutions.length > 0) {
-      const evoRows = state.evolutions.map((e) => ({
-        id: e.id,
-        clinic_user_id: userId,
-        patient_id: e.patientId,
-        professional_id: e.professionalId || null,
-        date: e.date || new Date().toISOString().slice(0, 10),
-        text: e.text,
-        auto: Boolean(e.auto),
-      }));
-      await evaOsSupabase.from('clinic_evolutions').upsert(evoRows);
-    }
-
-    // 8. Documentos
-    if (Array.isArray(state.documents) && state.documents.length > 0) {
-      const docRows = state.documents.map((d) => ({
-        id: d.id,
-        clinic_user_id: userId,
-        patient_id: d.patientId,
-        type: d.type,
-        title: d.title,
-        date: d.date || new Date().toISOString().slice(0, 10),
-        content: d.content,
-      }));
-      await evaOsSupabase.from('clinic_documents').upsert(docRows);
-    }
-  } catch (err) {
-    console.warn('Aviso durante sincronização com a nuvem:', err);
+    if (result?.error) throw new Error(result.error);
+    return result;
   }
+  return {
+    read: () => request('read'),
+    write: (data, revision) => request('write', data, revision),
+    legacy: user.accessToken ? () => fetchLegacyClinicData(user.clinicOwnerId || user.id, user) : null,
+  };
 }

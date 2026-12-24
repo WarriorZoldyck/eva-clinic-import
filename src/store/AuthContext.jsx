@@ -383,7 +383,7 @@ export function AuthProvider({ children }) {
   // Logout com limpeza completa da sessão
   const logout = async () => {
     try {
-      await clinicSupabase.auth.signOut();
+      await Promise.all([clinicSupabase.auth.signOut(), evaOsSupabase.auth.signOut()]);
     } catch {
       // ignore
     }

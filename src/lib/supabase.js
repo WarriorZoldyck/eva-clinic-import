@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { supabase as managedClinicClient } from '../integrations/supabase/client';
 
 // ==============================================================================
 // 1. BANCO DE DADOS EVA CLINIC (LOVABLE CLOUD / SUPABASE CLINIC)
@@ -11,13 +12,7 @@ export const CLINIC_KEY =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   'sb_publishable_pxGErvf-kcN75AL9vwCmXA_WFOiKAmo';
 
-export const clinicSupabase = createClient(CLINIC_URL, CLINIC_KEY, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-  },
-});
+export const clinicSupabase = managedClinicClient;
 
 // Exportação padrão para compatibilidade
 export const supabase = clinicSupabase;
@@ -32,8 +27,8 @@ export const EVA_OS_ANON =
 
 export const evaOsSupabase = createClient(EVA_OS_URL, EVA_OS_ANON, {
   auth: {
-    persistSession: false,
-    autoRefreshToken: false,
+    persistSession: true,
+    autoRefreshToken: true,
     storageKey: 'eva_os_session_token',
   },
 });
@@ -69,6 +64,10 @@ export async function loginWithEvaOS(email, password) {
 
     const session = await authRes.json();
     const user = session.user;
+    const { error: sessionError } = await evaOsSupabase.auth.setSession({
+      access_token: session.access_token, refresh_token: session.refresh_token,
+    });
+    if (sessionError) throw sessionError;
 
     // 2. Busca perfil e assinatura no Eva OS
     const h = { apikey: EVA_OS_ANON, Authorization: `Bearer ${session.access_token}` };

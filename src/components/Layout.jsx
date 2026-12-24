@@ -39,7 +39,7 @@ import {
 import { BRL, todayISO } from '../lib/utils';
 
 export default function Layout({ children }) {
-  const { state, dispatch, toast, theme, setTheme, toasts } = useApp();
+  const { state, dispatch, toast, theme, setTheme, toasts, syncStatus, retrySync } = useApp();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -349,6 +349,14 @@ export default function Layout({ children }) {
           </div>
 
           <div className="topbar-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={retrySync}
+              title={syncStatus.message || 'Atualizar os dados da clínica'}
+              aria-label="Atualizar sincronização">
+              <span role="status" style={{ fontSize: 12, color: syncStatus.phase === 'error' ? 'var(--danger)' : 'var(--text-2)' }}>
+                {({ synced: 'Salvo na nuvem', saving: 'Sincronizando…', loading: 'Carregando da nuvem…',
+                  error: 'Sincronização pendente', demo: 'Demonstração local', local: 'Somente nesta máquina' })[syncStatus.phase]}
+              </span>
+            </button>
             {/* Alternar Tema */}
             <button
               className="icon-btn"
@@ -620,7 +628,18 @@ export default function Layout({ children }) {
         )}
 
         {/* Conteúdo Principal com Scroll */}
-        <main className="content">{children}</main>
+        <main className="content">
+          {syncStatus.phase === 'error' && (
+            <div role="alert" className="card" style={{ marginBottom: 16, padding: 14, borderColor: 'var(--danger)' }}>
+              <b>Os dados ainda não foram sincronizados.</b>
+              <p className="small" style={{ margin: '8px 0' }}>{syncStatus.message}</p>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={retrySync}>Tentar novamente</button>
+            </div>
+          )}
+          {syncStatus.phase === 'loading'
+            ? <p role="status">Carregando os dados da sua clínica…</p>
+            : children}
+        </main>
       </div>
 
       {/* Botão Flutuante EVA Assistant */}

@@ -1,14 +1,15 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, useCallback, useRef } from 'react';
 import { createSeed } from '../lib/seed';
 import { addDays, todayISO, uid } from '../lib/utils';
 import { procById, CONDITIONS, PROCEDURES } from '../lib/dental';
 import { useAuth } from './AuthContext';
-import { fetchCloudClinicData, queueCloudSync } from '../lib/clinicSync';
+import { createClinicRepository } from '../lib/clinicSync';
+import { ClinicSyncController } from '../lib/clinicSyncState';
 import { fetchEvaOsPricingContexts } from '../services/evaOsPricing';
-import { ensureAgendaState, mergeCloudWithLocalAgenda, normalizeAppointment } from '../lib/agenda/model';
+import { ensureAgendaState, normalizeAppointment } from '../lib/agenda/model';
 import { agendaReducer } from '../lib/agenda/reducer';
 import { crmReducer } from '../lib/crm/reducer';
-import { ensureCrmState, pickCrmState } from '../lib/crm/model';
+import { ensureCrmState } from '../lib/crm/model';
 
 // Constrói o catálogo ativo de tratamentos/procedimentos combinando:
 // 1) Contexto ativo de precificação puxado do Eva OS (se selecionado)
@@ -364,83 +365,82 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [theme, setTheme] = useState(() => localStorage.getItem('eva-theme') || 'light');
 
-  // Recarrega o estado quando o usuário ativo mudar (LocalStorage imediato + Nuvem Central persistente)
-  useEffect(() => {
-    if (!currentUser) return;
+  const controllerRef = useRef(null);
+  const [loadedUserId, setLoadedUserId] = useState(null);
+  const [syncStatus, setSyncStatus] = useState({ phase: 'local', message: '' });
+  const retrySync = useCallback(() => controllerRef.current?.refresh(), []);
 
-    const isDemo = currentUser.isDemo || currentUser.id === 'usr_admin';
-    if (isDemo) {
-      dispatch({ type: 'SET_STATE', payload: loadUserData(currentUser) });
+  useEffect(() => {
+    if (!currentUser) {
+      setLoadedUserId(null);
+      setSyncStatus({ phase: 'local', message: '' });
       return;
     }
-
-    // 1. Carrega imediatamente do cache local para resposta instantânea sem tela branca
-    const local = loadUserData(currentUser);
+    const user = currentUser;
+    const local = loadUserData(user);
     dispatch({ type: 'SET_STATE', payload: local });
-
-    // 2. Consulta a nuvem central (evaOsSupabase) usando o ID do workspace da clínica (dono ou membro da equipe)
-    const workspaceId = currentUser.clinicOwnerId || currentUser.id;
-    fetchCloudClinicData(workspaceId, currentUser).then((cloudData) => {
-      if (cloudData && !isDemoSeedData(cloudData)) {
-        const merged = ensureState({
-          ...mergeCloudWithLocalAgenda(cloudData, local),
-          ...pickCrmState(local),
-          ...(local?.pricingConfig ? { pricingConfig: local.pricingConfig } : {}),
-        });
-        dispatch({ type: 'SET_STATE', payload: merged });
-        // Atualiza o cache local desta máquina
-        try {
-          localStorage.setItem(`eva-clinic-user-${workspaceId}`, JSON.stringify(merged));
-        } catch {
-          /* ignore */
-        }
-      }
-    });
-    // 3. Puxa automaticamente os contextos de precificação do Eva OS (workspaces + pricing_procedures)
-    //    pelo e-mail do usuário logado no mesmo banco Supabase!
-    if (currentUser.email || currentUser.accessToken) {
-      fetchEvaOsPricingContexts(currentUser).then((pricingRes) => {
-        if (pricingRes?.ok && Array.isArray(pricingRes.contexts) && pricingRes.contexts.length > 0) {
-          const existingActive = local?.pricingConfig?.activeContextId;
-          const autoSelected =
-            pricingRes.contexts.find((c) => c.id === existingActive) ||
-            (pricingRes.contexts.length === 1 ? pricingRes.contexts[0] : null);
-          dispatch({
-            type: 'PRICING_SET_CONFIG',
-            patch: {
-              evaContexts: pricingRes.contexts,
-              lastSyncedAt: new Date().toISOString(),
-              ...(autoSelected
-                ? {
-                    activeContextId: autoSelected.id,
-                    activeContextName: autoSelected.name,
-                  }
-                : {}),
-            },
-          });
-        }
-      });
+    setLoadedUserId(user.id);
+    if (user.isDemo || user.id === 'usr_admin') {
+      setSyncStatus({ phase: 'demo', message: 'Demonstração: dados somente nesta máquina.' });
+      return;
     }
-  }, [currentUser?.id, currentUser?.email, currentUser?.clinicOwnerId, currentUser?.accessToken]);
+    const workspaceId = user.clinicOwnerId || user.id;
+    const cacheKey = `eva-clinic-user-${workspaceId}`;
+    const checkpointKey = `eva-clinic-sync-${workspaceId}`;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(checkpointKey) || '{}'); } catch { /* recover cache */ }
+    const repo = createClinicRepository(user);
+    const controller = new ClinicSyncController({
+      ...repo,
+      apply: (next) => {
+        if (controller.stopped) return;
+        const normalized = ensureState(next);
+        dispatch({ type: 'SET_STATE', payload: normalized });
+        try { localStorage.setItem(cacheKey, JSON.stringify(normalized)); } catch { /* storage full */ }
+      },
+      status: (phase, message = '') => {
+        if (!controller.stopped) setSyncStatus({ phase, message });
+      },
+      checkpoint: (base, pending) => {
+        try { localStorage.setItem(checkpointKey, JSON.stringify({ base, pending })); } catch { /* storage full */ }
+      },
+    });
+    controllerRef.current = controller;
+    controller.start(local, saved.base, saved.pending, repo.legacy).then(() => {
+      if (!controller.ready || controller.stopped || !user.email) return;
+      fetchEvaOsPricingContexts(user).then((result) => {
+        if (controller.stopped || !result?.ok || !result.contexts?.length) return;
+        const activeId = controller.local?.pricingConfig?.activeContextId;
+        const selected = result.contexts.find((ctx) => ctx.id === activeId) ||
+          (result.contexts.length === 1 ? result.contexts[0] : null);
+        dispatch({ type: 'PRICING_SET_CONFIG', patch: { evaContexts: result.contexts,
+          ...(selected ? { activeContextId: selected.id, activeContextName: selected.name } : {}) } });
+      });
+    });
+    const refresh = () => { if (!document.hidden) controller.refresh(); };
+    const interval = setInterval(refresh, 15000);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.stop();
+      if (controllerRef.current === controller) controllerRef.current = null;
+      clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [currentUser?.id, currentUser?.clinicOwnerId]);
 
-  // Salva no localStorage desta máquina e sincroniza na nuvem central para todas as outras máquinas
+  // Never save a previous user's state or overwrite cloud data before hydration.
   useEffect(() => {
-    if (!currentUser) return;
-
+    if (!currentUser || loadedUserId !== currentUser.id) return;
     const isDemo = currentUser.isDemo || currentUser.id === 'usr_admin';
     const workspaceId = currentUser.clinicOwnerId || currentUser.id;
     const key = isDemo ? 'eva-clinic-demo-v2' : `eva-clinic-user-${workspaceId}`;
-    try {
-      localStorage.setItem(key, JSON.stringify(state));
-    } catch {
-      /* ignore */
-    }
-
-    // Sincroniza dados na nuvem central caso seja um usuário real
-    if (!isDemo && workspaceId) {
-      queueCloudSync(workspaceId, state);
-    }
-  }, [state, currentUser]);
+    try { localStorage.setItem(key, JSON.stringify(state)); } catch { /* storage full */ }
+    if (!isDemo) controllerRef.current?.setLocal(state);
+  }, [state, loadedUserId, currentUser?.id, currentUser?.clinicOwnerId]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -473,11 +473,13 @@ export function AppProvider({ children }) {
       toasts,
       theme,
       setTheme,
+      syncStatus,
+      retrySync,
       isCleanSpace: Boolean(currentUser && !currentUser.isDemo && state.patients.length === 0),
       isDemoSeed: isDemoSeedData(state),
       ...helpers,
     }),
-    [state, toast, toasts, theme, helpers, currentUser]
+    [state, toast, toasts, theme, helpers, currentUser, syncStatus, retrySync]
   );
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
