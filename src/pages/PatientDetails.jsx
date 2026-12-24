@@ -6,6 +6,7 @@ import { isPatientIncomplete } from '../lib/agenda/model';
 import { PLAN_STATUS } from '../lib/dental';
 import Odontogram from '../components/Odontogram';
 import DentalViewer3D from '../components/DentalViewer3D';
+import SpinCommercialAssistant from '../components/SpinCommercialAssistant';
 import {
   User,
   Layers,
@@ -105,6 +106,7 @@ export default function PatientDetails() {
   const [newEvoText, setNewEvoText] = useState('');
   const [newEvoProf, setNewEvoProf] = useState(state.professionals[0]?.id || 'pr1');
   const [viewingXray, setViewingXray] = useState(false);
+  const [spinCopilotOpen, setSpinCopilotOpen] = useState(false);
 
   // Se não há pacientes na clínica ou a rota é /pacientes/novo, exibe o formulário completo de Novo Paciente diretamente na página!
   if (isCreatingNew || !patient) {
@@ -304,7 +306,23 @@ export default function PatientDetails() {
         </div>
 
         {/* Botões de Ação Primária */}
-        <div className="header-action-col row" style={{ gap: 8 }}>
+        <div className="header-action-col row wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className="btn"
+            style={{
+              height: 40,
+              borderRadius: 10,
+              borderColor: 'rgba(124, 92, 255, 0.4)',
+              background: 'rgba(124, 92, 255, 0.1)',
+              fontWeight: 700,
+            }}
+            onClick={() => setSpinCopilotOpen(true)}
+            title="Abrir Co-piloto Comercial SPIN sem sair da tela clínica atual"
+            id="btn-open-spin-copilot"
+          >
+            <Sparkles size={15} color="#7c5cff" /> Co-piloto SPIN
+          </button>
           <button
             className="btn btn-primary"
             style={{
@@ -391,6 +409,14 @@ export default function PatientDetails() {
         >
           <DollarSign size={15} /> Financeiro
         </button>
+
+        <button
+          className={`clinical-tab-item ${activeTab === 'spin' ? 'active' : ''}`}
+          onClick={() => setActiveTab('spin')}
+          id="tab-spin-ia"
+        >
+          <Sparkles size={15} /> Assistente SPIN (IA)
+        </button>
       </div>
 
       {/* 0. ABA FICHA CLÍNICA (DADOS CADASTRAIS COMPLETOS E EDITÁVEIS) */}
@@ -411,6 +437,26 @@ export default function PatientDetails() {
             });
             toast(`Dados cadastrais de ${patch.name} atualizados com sucesso!`);
           }}
+        />
+      )}
+
+      {/* 0B. ABA ASSISTENTE COMERCIAL SPIN (IA) */}
+      {activeTab === 'spin' && (
+        <SpinCommercialAssistant
+          key={patient.id}
+          patient={patient}
+          plans={patientPlans}
+        />
+      )}
+
+      {/* CO-PILOTO LATERAL SPIN (permite anotar sem sair do Odontograma/Plano) */}
+      {spinCopilotOpen && (
+        <SpinCommercialAssistant
+          key={`${patient.id}_copilot`}
+          patient={patient}
+          plans={patientPlans}
+          compact
+          onClose={() => setSpinCopilotOpen(false)}
         />
       )}
 

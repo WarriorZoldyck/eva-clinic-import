@@ -214,6 +214,7 @@ export function mergeCloudWithLocalAgenda(cloud, local) {
       guardianName: lp.guardianName,
       guardianPhone: lp.guardianPhone,
       insuranceNumber: lp.insuranceNumber,
+      spinCommercial: lp.spinCommercial,
       notes: lp.notes || p.notes,
     };
   });
