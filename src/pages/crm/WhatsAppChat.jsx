@@ -18,10 +18,20 @@ import {
   HeartHandshake,
   ChevronLeft,
   Info,
+  Sparkles,
+  Copy,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import { BRL, colorFor, initials } from '../../lib/utils';
 import { CRM_STAGES, EMOJIS, QUICK_REPLIES, STAGE_BY_ID } from '../../lib/crm/constants';
 import { fillTemplate, lastMessage } from '../../lib/crm/model';
+import {
+  SPIN_STAGES,
+  normalizeSpinState,
+  buildChatSpinSuggestions,
+  buildDeadlineWhatsAppMessage,
+} from '../../lib/spinSelling';
 import { connectionStatus, serviceWindow } from '../../services/whatsapp';
 
 function fmtTime(iso) {
@@ -59,6 +69,7 @@ export function ChatThread({
   clinicName,
   crmSettings,
   compact = false,
+  draftInjection = null,
   onBack,
   onSend,
   onOpenLead,
@@ -72,6 +83,13 @@ export function ChatThread({
   const [showEmoji, setShowEmoji] = useState(false);
   const [showQuick, setShowQuick] = useState(false);
   const listRef = useRef(null);
+  const lastDraftIdRef = useRef(null);
+
+  if (draftInjection && draftInjection.id !== lastDraftIdRef.current) {
+    lastDraftIdRef.current = draftInjection.id;
+    setText(draftInjection.text);
+    setNoteMode(false);
+  }
 
   const messages = conversation?.messages || [];
   const win = serviceWindow(conversation);
@@ -366,6 +384,7 @@ export default function WhatsAppChat({
   onSendMessage,
   onSimulateIncoming,
   onUpdateLeadStage,
+  onUpdateLeadSpin,
   onOpenLeadDrawer,
   onCreateLeadFromConv,
   onQuickSchedule,
@@ -377,6 +396,12 @@ export default function WhatsAppChat({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all'); // all | unread | referral | ad | archived
   const [showPanel, setShowPanel] = useState(true);
+  const [panelTab, setPanelTab] = useState('spin'); // 'spin' | 'lead'
+  const [spinStage, setSpinStage] = useState('S');
+  const [copiedId, setCopiedId] = useState('');
+  const [draftInjection, setDraftInjection] = useState(null);
+  const [quickDeadlineTerm, setQuickDeadlineTerm] = useState('15 dias úteis');
+  const [quickDeadlineValid, setQuickDeadlineValid] = useState('');
 
   const conversations = state.crmConversations || [];
   const leads = state.leads || [];
@@ -581,6 +606,7 @@ export default function WhatsAppChat({
         lead={activeLead}
         clinicName={state.clinicName}
         crmSettings={state.crmSettings}
+        draftInjection={draftInjection}
         onBack={() => onSelectConv(null)}
         onSend={onSendMessage}
         onOpenLead={onOpenLeadDrawer}
@@ -590,11 +616,77 @@ export default function WhatsAppChat({
         onSimulateReply={onSimulateIncoming}
       />
 
-      {/* Coluna 3: Painel Contextual do Lead */}
-      {showPanel && activeConv && (
-        <aside className="wa-panel">
-          <div className="wa-panel-head">
-            <span>Contexto do Lead</span>
+      {/* Coluna 3: Painel Direito — IA SPIN (3 mensagens prontas + anotações) & Contexto do Lead */}
+      {showPanel && activeConv && (() => {
+        const spinSuggestions = buildChatSpinSuggestions({
+          conversation: activeConv,
+          lead: activeLead,
+          clinicName: state.clinicName,
+        });
+        const spinData = normalizeSpinState(activeLead?.spinCommercial);
+        const currentStageMeta = SPIN_STAGES.find((s) => s.key === spinStage) || SPIN_STAGES[0];
+
+        const injectIntoChat = (msgText) => {
+          setDraftInjection({ id: `${Date.now()}_${Math.random()}`, text: msgText });
+        };
+
+        const copySuggestion = async (id, msgText) => {
+          try {
+            await navigator.clipboard.writeText(msgText);
+            setCopiedId(id);
+            setTimeout(() => setCopiedId(''), 1600);
+          } catch {
+            /* ignore */
+          }
+        };
+
+        const handleSaveSpinNote = (val) => {
+          if (!activeLead || !onUpdateLeadSpin) return;
+          onUpdateLeadSpin(activeLead, {
+            ...spinData,
+            notes: { ...spinData.notes, [spinStage]: val },
+            updatedAt: new Date().toISOString(),
+          });
+        };
+
+        const handlePrepareDeadlineMsg = () => {
+          const msg = buildDeadlineWhatsAppMessage({
+            patient: { name: activeLead?.name || activeConv.name },
+            clinicName: state.clinicName,
+            spinState: {
+              ...spinData,
+              deadline: {
+                ...spinData.deadline,
+                treatmentSummary: activeLead?.interest || '',
+                estimatedTerm: quickDeadlineTerm,
+                validUntil: quickDeadlineValid,
+              },
+            },
+          });
+          injectIntoChat(msg);
+        };
+
+        return (
+        <aside className="wa-panel" style={{ width: 340 }}>
+          <div className="wa-panel-head" style={{ gap: 6 }}>
+            <div className="row" style={{ gap: 4 }}>
+              <button
+                type="button"
+                className={`btn btn-xs ${panelTab === 'spin' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setPanelTab('spin')}
+                id="btn-chat-panel-spin"
+              >
+                <Sparkles size={12} /> IA SPIN
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${panelTab === 'lead' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setPanelTab('lead')}
+                id="btn-chat-panel-lead"
+              >
+                Lead
+              </button>
+            </div>
             {activeLead && (
               <button
                 type="button"
@@ -606,7 +698,158 @@ export default function WhatsAppChat({
             )}
           </div>
 
-          {activeLead ? (
+          {panelTab === 'spin' ? (
+            <>
+              {/* 3 MENSAGENS PRONTAS DA IA (COPIAR OU USAR NO CHAT) */}
+              <div className="wa-panel-section" style={{ gap: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#0d9488' }}>
+                  <Sparkles size={12} /> 3 Respostas Prontas IA (SPIN)
+                </label>
+                {spinSuggestions.map((sg) => (
+                  <div
+                    key={sg.id}
+                    style={{
+                      padding: '9px 10px',
+                      borderRadius: 10,
+                      background: 'var(--wa-panel-2)',
+                      border: '1px solid var(--wa-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        color: sg.color,
+                        letterSpacing: '0.02em',
+                      }}
+                    >
+                      {sg.badge}
+                    </span>
+                    <div style={{ fontSize: 12.2, lineHeight: 1.45, color: 'var(--wa-text)' }}>
+                      {sg.text}
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-primary grow"
+                        style={{ justifyContent: 'center' }}
+                        onClick={() => injectIntoChat(sg.text)}
+                      >
+                        <Send size={11} /> Usar no chat
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => copySuggestion(sg.id, sg.text)}
+                        title="Copiar mensagem"
+                      >
+                        {copiedId === sg.id ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedId === sg.id ? 'Copiado' : 'Copiar'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* ANOTAÇÕES SPIN DO ATENDENTE (SEM EMBARALHAR A CONVERSA) */}
+              <div className="wa-panel-section" style={{ gap: 8 }}>
+                <label>Anotações do Atendente (SPIN)</label>
+                <div className="row" style={{ gap: 4 }}>
+                  {SPIN_STAGES.map((st) => {
+                    const hasContent =
+                      Boolean(spinData.notes[st.key]?.trim()) ||
+                      (spinData.qa[st.key] || []).length > 0;
+                    const active = spinStage === st.key;
+                    return (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => setSpinStage(st.key)}
+                        style={{
+                          flex: 1,
+                          padding: '5px 4px',
+                          borderRadius: 8,
+                          border: `1.5px solid ${active ? st.color : 'var(--wa-border)'}`,
+                          background: active ? st.bg : 'var(--wa-panel-2)',
+                          color: active ? st.color : 'var(--wa-text-2)',
+                          fontWeight: 800,
+                          fontSize: 11.5,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 3,
+                        }}
+                        title={st.label}
+                      >
+                        {st.key}
+                        {hasContent && <CheckCircle2 size={10} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--wa-text-2)' }}>
+                  <b>{currentStageMeta.label}:</b> {currentStageMeta.goal}
+                </div>
+                {activeLead ? (
+                  <textarea
+                    className="input"
+                    rows={3}
+                    style={{
+                      width: '100%',
+                      padding: 8,
+                      fontSize: 12.5,
+                      resize: 'vertical',
+                      minHeight: 72,
+                    }}
+                    placeholder={currentStageMeta.placeholder}
+                    value={spinData.notes[spinStage] || ''}
+                    onChange={(e) => handleSaveSpinNote(e.target.value)}
+                  />
+                ) : (
+                  <div style={{ fontSize: 11.5, color: 'var(--wa-text-2)' }}>
+                    Crie o card do lead abaixo para salvar anotações SPIN permanentes na ficha.
+                  </div>
+                )}
+              </div>
+
+              {/* ENVIAR PRAZO RÁPIDO NO WHATSAPP */}
+              <div className="wa-panel-section" style={{ gap: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <Clock size={12} /> Enviar Prazo pelo WhatsApp
+                </label>
+                <div className="grid g-2" style={{ gap: 6 }}>
+                  <input
+                    className="input"
+                    style={{ padding: '6px 8px', fontSize: 12 }}
+                    placeholder="Ex.: 15 dias úteis"
+                    value={quickDeadlineTerm}
+                    onChange={(e) => setQuickDeadlineTerm(e.target.value)}
+                    title="Prazo estimado"
+                  />
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ padding: '6px 8px', fontSize: 12 }}
+                    value={quickDeadlineValid}
+                    onChange={(e) => setQuickDeadlineValid(e.target.value)}
+                    title="Validade da condição"
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-xs btn-primary"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={handlePrepareDeadlineMsg}
+                >
+                  <Send size={12} /> Gerar mensagem de prazo no chat
+                </button>
+              </div>
+            </>
+          ) : activeLead ? (
             <>
               <div className="wa-panel-section" style={{ alignItems: 'center', textAlign: 'center' }}>
                 <span className="crm-avatar lg" style={{ background: colorFor(activeLead.name) }}>
@@ -713,7 +956,8 @@ export default function WhatsAppChat({
             </div>
           )}
         </aside>
-      )}
+        );
+      })()}
     </div>
   );
 }

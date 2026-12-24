@@ -364,3 +364,160 @@ export function buildDeadlineWhatsAppMessage({ patient, clinicName, spinState, p
 
   return lines.join('\n');
 }
+
+/**
+ * Gera 3 sugestões de resposta prontas (metodologia SPIN) lendo a última mensagem da conversa no Chat WhatsApp.
+ * Pensado para o atendente copiar ou jogar direto no campo de mensagem em 1 clique.
+ */
+export function buildChatSpinSuggestions({ conversation, lead, clinicName }) {
+  const firstName = (lead?.name || conversation?.name || 'tudo bem').split(' ')[0];
+  const clinic = clinicName || 'nossa clínica';
+  const incomingMsgs = (conversation?.messages || []).filter((m) => m.dir === 'in');
+  const lastInText = incomingMsgs[incomingMsgs.length - 1]?.text || '';
+  const allText = `${lastInText} ${lead?.interest || ''} ${lead?.notes || ''}`.toLowerCase();
+
+  const askedPrice = /(valor|preço|preco|quanto|custa|parcela|orçamento|orcamento)/i.test(lastInText);
+  const isUrgent = /(dor|doendo|quebr|incha|urgênc|urgenc|emerg)/i.test(allText);
+
+  let topic = 'avaliação';
+  if (allText.includes('claream')) topic = 'clareamento';
+  else if (allText.includes('implant') || allText.includes('protocolo')) topic = 'implante';
+  else if (allText.includes('lente') || allText.includes('faceta')) topic = 'estetica';
+  else if (allText.includes('orto') || allText.includes('alinhad') || allText.includes('aparelho')) topic = 'orto';
+
+  if (isUrgent) {
+    return [
+      {
+        id: 's1',
+        badge: '1 · Acolher + Situação (S)',
+        color: '#38bdf8',
+        text: `Olá, ${firstName}! Sinto muito que você esteja passando por esse desconforto. Me conta rapidinho: essa dor começou hoje ou já faz alguns dias? Quero priorizar seu encaixe aqui na ${clinic}.`,
+      },
+      {
+        id: 's2',
+        badge: '2 · Urgência + Implicação (I)',
+        color: '#fb7185',
+        text: `${firstName}, em casos de dor é muito importante avaliar o quanto antes para aliviar logo e evitar que o quadro inflame mais. Você está sentindo dor ao mastigar ou sensibilidade ao frio/quente?`,
+      },
+      {
+        id: 's3',
+        badge: '3 · Encaixe + Prazo (N)',
+        color: '#2ee6c5',
+        text: `Consigo verificar um horário prioritário ainda hoje ou amanhã cedo para resolvermos isso com conforto. Qual período fica melhor para você vir: manhã ou tarde? 📅`,
+      },
+    ];
+  }
+
+  if (topic === 'clareamento') {
+    return [
+      {
+        id: 's1',
+        badge: askedPrice ? '1 · Contornar Preço + Situação (S)' : '1 · Acolher + Situação (S)',
+        color: '#38bdf8',
+        text: `Olá, ${firstName}! Que bom receber seu contato 😊 Aqui na ${clinic} trabalhamos com clareamento a laser (consultório) e o protocolo combinado para um resultado mais uniforme e sem sensibilidade. Você já fez clareamento antes ou seria a primeira vez?`,
+      },
+      {
+        id: 's2',
+        badge: '2 · Explorar Problema / Sensibilidade (P/I)',
+        color: '#f59e0b',
+        text: `Entendo super sua dúvida sobre o valor! Como o protocolo varia conforme o tom atual e se há sensibilidade ou manchas específicas, me conta: hoje o que mais te incomoda no tom dos dentes? Assim já te indico a opção mais segura.`,
+      },
+      {
+        id: 's3',
+        badge: '3 · Conduzir p/ Avaliação + Prazo (N)',
+        color: '#2ee6c5',
+        text: `Em média o protocolo completo leva cerca de 2 a 3 semanas para atingir o resultado ideal ✨ Podemos agendar uma avaliação rápida esta semana para definir seu protocolo e já te passar o valor exato e as parcelas. Prefere manhã ou tarde?`,
+      },
+    ];
+  }
+
+  if (topic === 'implante') {
+    return [
+      {
+        id: 's1',
+        badge: '1 · Acolher + Situação (S)',
+        color: '#38bdf8',
+        text: `Olá, ${firstName}! Tudo bem? 😊 Aqui na ${clinic} fazemos implantes com planejamento digital em Cirurgia Guiada 3D, que torna o procedimento muito mais rápido e confortável. Esse implante seria para um dente específico ou mais de um?`,
+      },
+      {
+        id: 's2',
+        badge: '2 · Explorar Dor & Impacto (P/I)',
+        color: '#f59e0b',
+        text: `Faz quanto tempo que você está sem esse dente (ou usando prótese)? Pergunto porque avaliar logo ajuda a preservar o osso e evita procedimentos maiores no futuro — além de devolver a segurança para mastigar e sorrir.`,
+      },
+      {
+        id: 's3',
+        badge: '3 · Avaliação 3D + Prazo (N)',
+        color: '#2ee6c5',
+        text: `Na avaliação fazemos o planejamento completo, mostramos o passo a passo e o prazo estimado de cada etapa com transparência e opções de parcelamento. Qual dia desta semana fica melhor para você vir conversar com nosso implantodontista? 📅`,
+      },
+    ];
+  }
+
+  if (topic === 'estetica') {
+    return [
+      {
+        id: 's1',
+        badge: '1 · Acolher + Situação (S)',
+        color: '#38bdf8',
+        text: `Olá, ${firstName}! Tudo bem? ✨ Aqui na ${clinic} fazemos lentes e facetas com planejamento digital para você visualizar o sorriso antes mesmo de começar. Você busca um resultado mais natural ou um sorriso mais claro e marcante?`,
+      },
+      {
+        id: 's2',
+        badge: '2 · Explorar Desejo & Evento (P/I)',
+        color: '#f59e0b',
+        text: `Como o investimento varia conforme a quantidade de dentes e o material (resina ou porcelana), me conta o que você mais gostaria de transformar no seu sorriso hoje — formato, cor ou espaços?`,
+      },
+      {
+        id: 's3',
+        badge: '3 · Agendar Avaliação + Prazo (N)',
+        color: '#2ee6c5',
+        text: `Conseguimos concluir o planejamento e entrega em poucas sessões (em média 15 dias úteis após aprovação) 🦷 Você tem alguma data ou evento especial em mente? Posso já reservar sua avaliação esta semana!`,
+      },
+    ];
+  }
+
+  if (topic === 'orto') {
+    return [
+      {
+        id: 's1',
+        badge: '1 · Acolher + Situação (S)',
+        color: '#38bdf8',
+        text: `Olá, ${firstName}! Tudo bem? 😊 Trabalhamos tanto com alinhadores transparentes quanto com ortodontia convencional. Você já usou aparelho antes ou seria a primeira vez?`,
+      },
+      {
+        id: 's2',
+        badge: '2 · Explorar Incômodo (P/I)',
+        color: '#f59e0b',
+        text: `Hoje o que mais te incomoda no sorriso: alinhamento dos dentes da frente, mordida ou a praticidade de um aparelho mais discreto no dia a dia?`,
+      },
+      {
+        id: 's3',
+        badge: '3 · Escaneamento + Prazo (N)',
+        color: '#2ee6c5',
+        text: `Na avaliação já estimamos o tempo total do tratamento e as condições mensais para você começar com previsibilidade 📅 Prefere agendar pela manhã ou à tarde esta semana?`,
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 's1',
+      badge: askedPrice ? '1 · Contornar Preço + Situação (S)' : '1 · Acolher + Situação (S)',
+      color: '#38bdf8',
+      text: `Olá, ${firstName}! Seja muito bem-vindo(a) à ${clinic} 😊 Para eu te passar a orientação mais certinha, me conta: o que você gostaria de avaliar ou melhorar no seu sorriso hoje?`,
+    },
+    {
+      id: 's2',
+      badge: '2 · Explorar Problema / Prioridade (P/I)',
+      color: '#f59e0b',
+      text: `Faz quanto tempo desde sua última consulta? Entender direitinho o que está te incomodando nos ajuda a montar um plano objetivo, sem surpresas e dentro do que você precisa.`,
+    },
+    {
+      id: 's3',
+      badge: '3 · Conduzir p/ Avaliação + Prazo (N)',
+      color: '#2ee6c5',
+      text: `Tenho horários livres esta semana para uma avaliação completa, onde já alinhamos etapas, prazo estimado e facilidades de pagamento 🦷 Qual período fica melhor para você: manhã ou tarde?`,
+    },
+  ];
+}

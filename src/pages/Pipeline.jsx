@@ -183,6 +183,7 @@ export default function Pipeline() {
       adSource: lead.adSource || '',
       referredBy: lead.referral?.referrerName || '',
       notes: lead.notes || lead.interest || '',
+      ...(lead.spinCommercial ? { spinCommercial: lead.spinCommercial } : {}),
       anamnesis: {
         allergies: 'Nenhuma',
         conditions: 'Nenhuma',
@@ -372,6 +373,12 @@ export default function Pipeline() {
           onUpdateLeadStage={(id, stage) =>
             dispatch({ type: 'CRM_UPDATE_LEAD', id, patch: { stage }, by: actorName })
           }
+          onUpdateLeadSpin={(lead, spinCommercial) => {
+            dispatch({ type: 'CRM_UPDATE_LEAD', id: lead.id, patch: { spinCommercial }, by: actorName });
+            if (lead.patientId) {
+              dispatch({ type: 'UPDATE_PATIENT', id: lead.patientId, patch: { spinCommercial } });
+            }
+          }}
           onOpenLeadDrawer={(lead) => setDrawerState({ leadId: lead.id, initialTab: 'resumo' })}
           onCreateLeadFromConv={(conv) =>
             setEditorInitial({
