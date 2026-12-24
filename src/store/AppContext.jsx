@@ -389,6 +389,11 @@ export function AppProvider({ children }) {
     const checkpointKey = `eva-clinic-sync-${workspaceId}`;
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(checkpointKey) || '{}'); } catch { /* recover cache */ }
+    const untrackedCache = !localStorage.getItem(checkpointKey) && Boolean(localStorage.getItem(cacheKey));
+    if (untrackedCache) {
+      // Preserve the original machine's data before the first migration.
+      try { localStorage.setItem(`${cacheKey}-before-cloud-sync`, JSON.stringify(local)); } catch { /* storage full */ }
+    }
     const repo = createClinicRepository(user);
     const controller = new ClinicSyncController({
       ...repo,
@@ -406,8 +411,8 @@ export function AppProvider({ children }) {
       },
     });
     controllerRef.current = controller;
-    controller.start(local, saved.base, saved.pending, repo.legacy).then(() => {
-      if (!controller.ready || controller.stopped || !user.email) return;
+    controller.start(local, saved.base, saved.pending, repo.legacy, untrackedCache).then(() => {
+      if (!controller.ready || controller.stopped || !user.accessToken) return;
       fetchEvaOsPricingContexts(user).then((result) => {
         if (controller.stopped || !result?.ok || !result.contexts?.length) return;
         const activeId = controller.local?.pricingConfig?.activeContextId;

@@ -55,11 +55,12 @@ export class ClinicSyncController {
     this.stopped = false;
     this.running = false;
   }
-  async start(local, savedBase, pending, legacy) {
+  async start(local, savedBase, pending, legacy, untrackedCache = false) {
     this.local = local;
     this.base = pending ? savedBase : null;
     this.pendingRecovery = pending;
     this.legacy = legacy;
+    this.untrackedCache = untrackedCache;
     return this.refresh();
   }
   setLocal(local) {
@@ -83,9 +84,10 @@ export class ClinicSyncController {
         if (latest.data) {
           this.local = this.pendingRecovery
             ? mergeClinicChanges(this.base || {}, this.local, latest.data)
-            : latest.data;
+            : this.untrackedCache ? recoverLegacyClinic(latest.data, this.local) : latest.data;
         } else {
           const legacy = this.legacy ? await this.legacy() : null;
+          if (this.stopped) return;
           this.local = recoverLegacyClinic(this.local, legacy);
         }
         this.base = latest.data;

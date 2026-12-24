@@ -1,2 +1,3 @@
 - Surgical guide CBCT parsing and bone surface extraction run in a Web Worker (`src/lib/cbct.worker.js` via `cbctWorkerClient.js`); never call them on the main thread — large scans freeze the tab.
 - Scan-planner state (implants + model transforms) persists per patient through `SAVE_SURGICAL_GUIDE` with `toothNumber: 'planner'`; heavy STL/DICOM files are never stored.
+- Persist real clinic state through `clinic-sync` and `ClinicSyncController`, using verified Cloud/Eva OS identity, revision-checked writes and three-way merging; browser storage is a recovery cache only, so device changes cannot silently discard records.

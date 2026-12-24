@@ -21,13 +21,15 @@ import Settings from './pages/Settings';
 import Landing from './pages/landing/Landing';
 
 function HomeRoute() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, authReady } = useAuth();
+  if (!authReady) return <p role="status">Carregando sua sessão…</p>;
   if (!isAuthenticated) return <Landing />;
   return <Layout><Dashboard /></Layout>;
 }
 
 function ProtectedRoute({ children, perm }) {
-  const { isAuthenticated, currentUser } = useAuth();
+  const { isAuthenticated, currentUser, authReady } = useAuth();
+  if (!authReady) return <p role="status">Carregando sua sessão…</p>;
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }

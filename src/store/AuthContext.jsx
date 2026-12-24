@@ -62,6 +62,8 @@ export function AuthProvider({ children }) {
     return null;
   });
 
+  const [authReady, setAuthReady] = useState(false);
+
   // Base local de contas cadastradas para fallback offline
   const [accounts, setAccounts] = useState(() => {
     try {
@@ -80,21 +82,24 @@ export function AuthProvider({ children }) {
 
   // 1. Escuta sessão do Supabase Auth caso o usuário tenha efetuado login externo
   useEffect(() => {
-    clinicSupabase.auth.getUser().then(({ data }) => {
-      if (data?.user) {
-        const u = formatSupabaseUser(data.user);
-        setCurrentUser(u);
+    let active = true;
+    clinicSupabase.auth.getSession().then(async ({ data }) => {
+      if (data?.session) {
+        const verified = await clinicSupabase.auth.getUser();
+        if (active && verified.data?.user) {
+          setCurrentUser((previous) => previous?.accessToken ? previous : formatSupabaseUser(verified.data.user));
+        }
       }
-    });
+    }).finally(() => { if (active) setAuthReady(true); });
 
     const { data: sub } = clinicSupabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         const u = formatSupabaseUser(session.user);
-        setCurrentUser(u);
+        setCurrentUser((previous) => previous?.accessToken ? previous : u);
       }
     });
 
-    return () => sub?.subscription?.unsubscribe();
+    return () => { active = false; sub?.subscription?.unsubscribe(); };
   }, []);
 
   // 2. Persistência da sessão local
@@ -394,6 +399,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       currentUser,
+      authReady,
       setCurrentUser,
       isAuthenticated: Boolean(currentUser),
       login,
@@ -406,7 +412,7 @@ export function AuthProvider({ children }) {
       accounts,
       ADMIN_USER,
     }),
-    [currentUser, accounts, verifyEvaSubscriber, registerTeamMember, verifyStaffInvite]
+    [currentUser, authReady, accounts, verifyEvaSubscriber, registerTeamMember, verifyStaffInvite]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -72,6 +72,13 @@ describe('sincronização da clínica', () => {
     const legacy = clinic([{ id: 'remote', name: 'Nuvem' }]);
     expect(recoverLegacyClinic(local, legacy).patients.map(p => p.id)).toEqual(['remote', 'local']);
   });
+  it('recupera o cache antigo da primeira máquina mesmo se a segunda já criou a cópia na nuvem', async () => {
+    const h = harness(clinic([{ id: 'remote', name: 'Atualizado' }]));
+    await h.controller.start(clinic([{ id: 'local', name: 'Antigo local' }, { id: 'remote', name: 'Desatualizado' }]),
+      null, false, null, true);
+    expect(h.value().patients).toEqual([{ id: 'local', name: 'Antigo local' }, { id: 'remote', name: 'Atualizado' }]);
+    h.controller.stop();
+  });
   it('resolve corrida de gravação usando a nova versão sem apagar novos registros', async () => {
     const h = harness(clinic());
     await h.controller.start(clinic(), null, false);

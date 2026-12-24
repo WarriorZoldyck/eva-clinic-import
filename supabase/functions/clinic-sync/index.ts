@@ -10,7 +10,7 @@ const Body = z.object({
   source: z.enum(['clinic', 'eva']),
   token: z.string().min(20).max(16000),
   workspaceId: z.string().uuid().optional(),
-  revision: z.string().datetime().nullable().optional(),
+  revision: z.string().datetime({ offset: true }).nullable().optional(),
   data: z.record(z.unknown()).optional(),
 });
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
