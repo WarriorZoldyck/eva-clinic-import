@@ -48,6 +48,14 @@ export function connectionStatus(settings) {
   if (!String(wa.verifyToken || '').trim()) missing.push('Verify Token');
 
   const configured = missing.length === 0;
+  const evo = settings?.evolution || {};
+  const evoConfigured = Boolean(
+    String(evo.serverUrl || '').trim() &&
+      String(evo.apiKey || '').trim() &&
+      String(evo.instanceName || '').trim()
+  );
+  const activeChannel = wa.activeChannel === 'evolution_api' ? 'evolution_api' : 'meta_cloud_api';
+
   return {
     connected: Boolean(wa.connected && configured),
     configured,
@@ -59,7 +67,168 @@ export function connectionStatus(settings) {
     phoneNumberId: wa.phoneNumberId || '',
     webhookVerified: Boolean(wa.webhookVerified),
     providerLabel: WHATSAPP_PROVIDER.label,
+    activeChannel,
+    evolution: {
+      configured: evoConfigured,
+      connected: Boolean(evo.connected && evoConfigured),
+      displayPhone: evo.displayPhone || '',
+      instanceName: evo.instanceName || '',
+      serverUrl: evo.serverUrl || '',
+    },
   };
+}
+
+/**
+ * Retorna os canais disponíveis e qual conexão/número está ativo no momento
+ * para exibir no Chat (Meta Oficial vs. Evolution API).
+ */
+export function getActiveChannelInfo(settings, overrideChannel = null) {
+  const st = connectionStatus(settings);
+  const channelId = overrideChannel || st.activeChannel || 'meta_cloud_api';
+  const isOfficial = channelId !== 'evolution_api';
+
+  const metaInfo = {
+    id: 'meta_cloud_api',
+    label: 'WhatsApp Oficial (Meta)',
+    shortLabel: 'API Oficial Meta',
+    connected: st.connected,
+    configured: st.configured,
+    displayPhone: st.displayPhone || '',
+    verifiedName: st.verifiedName || '',
+    isOfficial: true,
+    requiresTemplateAfter24h: true,
+  };
+
+  const evoInfo = {
+    id: 'evolution_api',
+    label: 'Evolution API (QR Code)',
+    shortLabel: 'Evolution API',
+    connected: st.evolution.connected,
+    configured: st.evolution.configured,
+    displayPhone: st.evolution.displayPhone || st.evolution.instanceName || '',
+    verifiedName: st.evolution.instanceName || '',
+    isOfficial: false,
+    requiresTemplateAfter24h: false,
+  };
+
+  return {
+    active: isOfficial ? metaInfo : evoInfo,
+    meta: metaInfo,
+    evolution: evoInfo,
+    channels: [metaInfo, evoInfo],
+  };
+}
+
+/** Extrai o texto do componente BODY de um template da Meta. */
+export function getTemplateBodyText(tpl) {
+  if (!tpl) return '';
+  if (typeof tpl.bodyText === 'string' && tpl.bodyText) return tpl.bodyText;
+  const bodyComp = (tpl.components || []).find((c) => String(c.type || '').toUpperCase() === 'BODY');
+  return bodyComp?.text || '';
+}
+
+/** Extrai cabeçalho, rodapé e botões de um template da Meta. */
+export function getTemplateParts(tpl) {
+  const comps = Array.isArray(tpl?.components) ? tpl.components : [];
+  const header = comps.find((c) => String(c.type || '').toUpperCase() === 'HEADER')?.text || '';
+  const body = getTemplateBodyText(tpl);
+  const footer = comps.find((c) => String(c.type || '').toUpperCase() === 'FOOTER')?.text || '';
+  const buttons = comps.find((c) => String(c.type || '').toUpperCase() === 'BUTTONS')?.buttons || [];
+  const matches = body.match(/\{\{\d+\}\}/g) || [];
+  const varIndices = [...new Set(matches.map((m) => Number(m.replace(/\D/g, ''))))].sort((a, b) => a - b);
+  return { header, body, footer, buttons, varIndices };
+}
+
+/** Substitui {{1}}, {{2}}... no texto do template para prévia e registro no histórico do chat. */
+export function renderTemplateText(tpl, params = []) {
+  let out = getTemplateBodyText(tpl);
+  params.forEach((val, idx) => {
+    out = out.replaceAll(`{{${idx + 1}}}`, String(val || `{{${idx + 1}}}`));
+  });
+  return out;
+}
+
+/** Lista / sincroniza templates reais da WABA na Meta. */
+export async function fetchMetaTemplates(clinicUserId, waConfig = {}) {
+  if (!clinicUserId) {
+    return { ok: false, error: 'Faça login em uma conta real da clínica para sincronizar templates da Meta.' };
+  }
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'list_templates',
+        clinicUserId,
+        wabaId: waConfig.wabaId || '',
+        accessToken: waConfig.accessToken || '',
+        graphVersion: waConfig.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao sincronizar templates.` };
+    }
+    return { ok: true, templates: data.templates || [] };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Falha de rede ao consultar templates na Meta.' };
+  }
+}
+
+/** Cria um novo template e submete direto para aprovação na Meta. */
+export async function createMetaTemplate(clinicUserId, payload, waConfig = {}) {
+  if (!clinicUserId) {
+    return { ok: false, error: 'Faça login em uma conta real da clínica para enviar templates à Meta.' };
+  }
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'create_template',
+        clinicUserId,
+        wabaId: waConfig.wabaId || '',
+        accessToken: waConfig.accessToken || '',
+        graphVersion: waConfig.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+        ...payload,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao criar template.` };
+    }
+    return { ok: true, template: data };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Falha de rede ao enviar template para a Meta.' };
+  }
+}
+
+/** Exclui um template da WABA na Meta. */
+export async function deleteMetaTemplate(clinicUserId, name, waConfig = {}) {
+  if (!clinicUserId) {
+    return { ok: false, error: 'Faça login em uma conta real da clínica.' };
+  }
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'delete_template',
+        clinicUserId,
+        name,
+        wabaId: waConfig.wabaId || '',
+        accessToken: waConfig.accessToken || '',
+        graphVersion: waConfig.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao excluir template.` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Falha de rede ao excluir template.' };
+  }
 }
 
 /** Janela de atendimento de 24h (regra da API oficial). */

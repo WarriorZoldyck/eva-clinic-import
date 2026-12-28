@@ -34,6 +34,8 @@ import { SPECIALTIES } from '../lib/dental';
 import { BRL, uid } from '../lib/utils';
 import { formatPhoneBR } from '../lib/crm/model';
 import EvaOsPricingModal from '../components/EvaOsPricingModal';
+import WhatsAppTemplatesSection from '../components/settings/WhatsAppTemplatesSection';
+import EvolutionChannelSection from '../components/settings/EvolutionChannelSection';
 import {
   connectionStatus,
   generateVerifyToken,
@@ -59,6 +61,7 @@ export default function Settings() {
     urlTab === 'conta' ||
     urlTab === 'notificacoes' ||
     urlTab === 'respostas' ||
+    urlTab === 'templates' ||
     urlTab === 'tratamentos'
       ? urlTab
       : 'whatsapp';
@@ -412,7 +415,14 @@ export default function Settings() {
           className={`crm-tab ${activeTab === 'whatsapp' ? 'active' : ''}`}
           onClick={() => setTab('whatsapp')}
         >
-          <MessageCircle size={15} color="#25d366" /> WhatsApp (API Oficial)
+          <MessageCircle size={15} color="#25d366" /> WhatsApp & Canais
+        </button>
+        <button
+          type="button"
+          className={`crm-tab ${activeTab === 'templates' ? 'active' : ''}`}
+          onClick={() => setTab('templates')}
+        >
+          <Layers size={15} color="#25d366" /> Templates Meta ({(state.crmSettings?.metaTemplates || []).length})
         </button>
         <button
           type="button"
@@ -709,6 +719,36 @@ export default function Settings() {
             </div>
           </form>
 
+          {/* Seletor de Canal Ativo (Meta Oficial vs. Evolution API) */}
+          <EvolutionChannelSection
+            activeChannel={status.activeChannel}
+            metaStatus={status}
+            evolutionConfig={state.crmSettings?.evolution || {}}
+            onChangeActiveChannel={(channel) => {
+              dispatch({
+                type: 'CRM_SET_SETTINGS',
+                patch: {
+                  whatsapp: {
+                    ...savedWa,
+                    activeChannel: channel,
+                  },
+                },
+              });
+              toast(
+                channel === 'evolution_api'
+                  ? 'Canal padrão alterado para Evolution API.'
+                  : 'Canal padrão alterado para WhatsApp Oficial (Meta).'
+              );
+            }}
+            onSaveEvolution={(evoPatch) => {
+              dispatch({
+                type: 'CRM_SET_SETTINGS',
+                patch: { evolution: evoPatch },
+              });
+              toast('Configurações da Evolution API salvas!');
+            }}
+          />
+
           {/* Status da infraestrutura de backend */}
           <div className="card col" style={{ gap: 12 }}>
             <div className="row" style={{ gap: 10 }}>
@@ -749,6 +789,21 @@ export default function Settings() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* ABA 1B: TEMPLATES META (HSM — APROVAÇÃO & SINCRONIZAÇÃO)          */}
+      {/* ================================================================= */}
+      {activeTab === 'templates' && (
+        <WhatsAppTemplatesSection
+          workspaceId={workspaceId}
+          waConfig={savedWa}
+          templates={state.crmSettings?.metaTemplates || []}
+          onUpdateTemplates={(nextList) =>
+            dispatch({ type: 'CRM_SET_SETTINGS', patch: { metaTemplates: nextList } })
+          }
+          toast={toast}
+        />
       )}
 
       {/* ================================================================= */}

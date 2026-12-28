@@ -138,6 +138,176 @@ Deno.serve(async (req) => {
       });
     }
 
+    // 2B. LISTAR / SINCRONIZAR TEMPLATES DA META (WABA)
+    if (action === 'list_templates') {
+      const { data: conn } = await admin
+        .from('clinic_whatsapp_connections')
+        .select('*')
+        .eq('clinic_user_id', clinicUserId)
+        .maybeSingle();
+
+      const wabaId = String(body.wabaId || conn?.waba_id || '').trim();
+      const accessToken = String(body.accessToken || conn?.access_token || '').trim();
+      const graphVersion = String(body.graphVersion || conn?.graph_version || 'v27.0').trim();
+
+      if (!wabaId || !accessToken) {
+        return reply({ ok: false, error: 'Salve o WABA ID e o Access Token Permanente primeiro.' }, 400);
+      }
+
+      const metaRes = await fetch(
+        `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,category,language,rejected_reason,components&limit=100`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      const metaJson = await metaRes.json().catch(() => ({}));
+      if (!metaRes.ok) {
+        return reply(
+          { ok: false, error: metaJson?.error?.message || `Erro HTTP ${metaRes.status} ao buscar templates.` },
+          400
+        );
+      }
+
+      const templates = (metaJson.data || []).map((t: Record<string, any>) => ({
+        id: String(t.id || t.name),
+        name: String(t.name || ''),
+        status: String(t.status || 'PENDING'),
+        category: String(t.category || 'UTILITY'),
+        language: String(t.language || 'pt_BR'),
+        rejectedReason: t.rejected_reason || '',
+        components: Array.isArray(t.components) ? t.components : [],
+      }));
+
+      return reply({ ok: true, templates });
+    }
+
+    // 2C. CRIAR TEMPLATE E SUBMETER PARA APROVAÇÃO DA META
+    if (action === 'create_template') {
+      const { data: conn } = await admin
+        .from('clinic_whatsapp_connections')
+        .select('*')
+        .eq('clinic_user_id', clinicUserId)
+        .maybeSingle();
+
+      const wabaId = String(body.wabaId || conn?.waba_id || '').trim();
+      const accessToken = String(body.accessToken || conn?.access_token || '').trim();
+      const graphVersion = String(body.graphVersion || conn?.graph_version || 'v27.0').trim();
+
+      if (!wabaId || !accessToken) {
+        return reply({ ok: false, error: 'Salve o WABA ID e o Access Token Permanente primeiro.' }, 400);
+      }
+
+      const rawName = String(body.name || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      const category = ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(String(body.category || '').toUpperCase())
+        ? String(body.category).toUpperCase()
+        : 'UTILITY';
+      const language = String(body.language || 'pt_BR').trim();
+      const bodyText = String(body.bodyText || '').trim();
+      const headerText = String(body.headerText || '').trim();
+      const footerText = String(body.footerText || '').trim();
+      const bodyExamples = Array.isArray(body.bodyExamples) ? body.bodyExamples.map((x: unknown) => String(x || 'Exemplo')) : [];
+      const quickButtons = Array.isArray(body.quickButtons)
+        ? body.quickButtons.map((b: unknown) => String(b || '').trim()).filter(Boolean).slice(0, 3)
+        : [];
+
+      if (!rawName || !bodyText) {
+        return reply({ ok: false, error: 'Nome e corpo da mensagem do template são obrigatórios.' }, 400);
+      }
+
+      const components: Record<string, unknown>[] = [];
+      if (headerText) {
+        components.push({ type: 'HEADER', format: 'TEXT', text: headerText });
+      }
+      const varMatches = bodyText.match(/\{\{\d+\}\}/g) || [];
+      const bodyComp: Record<string, unknown> = { type: 'BODY', text: bodyText };
+      if (varMatches.length > 0) {
+        const uniqueCount = new Set(varMatches).size;
+        const sampleRow = Array.from({ length: uniqueCount }, (_, i) => bodyExamples[i] || `Exemplo ${i + 1}`);
+        bodyComp.example = { body_text: [sampleRow] };
+      }
+      components.push(bodyComp);
+
+      if (footerText) {
+        components.push({ type: 'FOOTER', text: footerText });
+      }
+      if (quickButtons.length > 0) {
+        components.push({
+          type: 'BUTTONS',
+          buttons: quickButtons.map((txt) => ({ type: 'QUICK_REPLY', text: txt.slice(0, 25) })),
+        });
+      }
+
+      const metaRes = await fetch(
+        `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/message_templates`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: rawName,
+            category,
+            language,
+            components,
+          }),
+        }
+      );
+
+      const metaJson = await metaRes.json().catch(() => ({}));
+      if (!metaRes.ok) {
+        const msg =
+          metaJson?.error?.error_user_msg ||
+          metaJson?.error?.message ||
+          `Meta retornou HTTP ${metaRes.status} ao criar template.`;
+        return reply({ ok: false, error: msg, metaError: metaJson?.error }, 400);
+      }
+
+      return reply({
+        ok: true,
+        id: String(metaJson.id || rawName),
+        name: rawName,
+        status: String(metaJson.status || 'PENDING'),
+        category,
+        language,
+        components,
+      });
+    }
+
+    // 2D. EXCLUIR TEMPLATE NA META
+    if (action === 'delete_template') {
+      const { data: conn } = await admin
+        .from('clinic_whatsapp_connections')
+        .select('*')
+        .eq('clinic_user_id', clinicUserId)
+        .maybeSingle();
+
+      const wabaId = String(body.wabaId || conn?.waba_id || '').trim();
+      const accessToken = String(body.accessToken || conn?.access_token || '').trim();
+      const graphVersion = String(body.graphVersion || conn?.graph_version || 'v27.0').trim();
+      const name = String(body.name || '').trim();
+
+      if (!wabaId || !accessToken || !name) {
+        return reply({ ok: false, error: 'WABA ID, Access Token e nome do template são obrigatórios.' }, 400);
+      }
+
+      const metaRes = await fetch(
+        `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/message_templates?name=${encodeURIComponent(name)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      const metaJson = await metaRes.json().catch(() => ({}));
+      if (!metaRes.ok) {
+        return reply({ ok: false, error: metaJson?.error?.message || `Erro HTTP ${metaRes.status}` }, 400);
+      }
+      return reply({ ok: true, deleted: true });
+    }
+
     // 3. ENVIAR MENSAGEM REAL (TEXTO LIVRE OU TEMPLATE APROVADO)
     const to = toE164Brazil(body.to || '');
     const text = String(body.text || '').trim();
@@ -161,6 +331,22 @@ Deno.serve(async (req) => {
       );
     }
 
+    const templateComponents = template
+      ? Array.isArray(template.components) && template.components.length > 0
+        ? template.components
+        : Array.isArray(template.bodyParams) && template.bodyParams.length > 0
+        ? [
+            {
+              type: 'body',
+              parameters: template.bodyParams.map((val: unknown) => ({
+                type: 'text',
+                text: String(val ?? ''),
+              })),
+            },
+          ]
+        : undefined
+      : undefined;
+
     const metaPayload = template
       ? {
           messaging_product: 'whatsapp',
@@ -168,8 +354,8 @@ Deno.serve(async (req) => {
           type: 'template',
           template: {
             name: template.name,
-            language: { code: template.languageCode || 'pt_BR' },
-            ...(template.components ? { components: template.components } : {}),
+            language: { code: template.languageCode || template.language || 'pt_BR' },
+            ...(templateComponents ? { components: templateComponents } : {}),
           },
         }
       : {

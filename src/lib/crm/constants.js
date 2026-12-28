@@ -87,9 +87,12 @@ export const DEFAULT_CRM_SETTINGS = {
   quickReplies: QUICK_REPLIES,
   whatsapp: {
     provider: 'meta_cloud_api',
+    activeChannel: 'meta_cloud_api', // 'meta_cloud_api' | 'evolution_api'
     connected: false,
     webhookVerified: false,
     displayPhone: '',
+    verifiedName: '',
+    qualityRating: '',
     wabaId: '',
     phoneNumberId: '',
     accessToken: '',
@@ -97,4 +100,13 @@ export const DEFAULT_CRM_SETTINGS = {
     graphVersion: 'v27.0',
     updatedAt: '',
   },
+  evolution: {
+    connected: false,
+    displayPhone: '',
+    instanceName: '',
+    serverUrl: '',
+    apiKey: '',
+    updatedAt: '',
+  },
+  metaTemplates: [],
 };

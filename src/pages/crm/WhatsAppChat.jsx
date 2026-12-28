@@ -22,6 +22,9 @@ import {
   Copy,
   CheckCircle2,
   Clock,
+  FileText,
+  Radio,
+  Smartphone,
 } from 'lucide-react';
 import { BRL, colorFor, initials } from '../../lib/utils';
 import { CRM_STAGES, EMOJIS, QUICK_REPLIES, STAGE_BY_ID } from '../../lib/crm/constants';
@@ -32,7 +35,13 @@ import {
   buildChatSpinSuggestions,
   buildDeadlineWhatsAppMessage,
 } from '../../lib/spinSelling';
-import { connectionStatus, serviceWindow } from '../../services/whatsapp';
+import {
+  connectionStatus,
+  getActiveChannelInfo,
+  getTemplateParts,
+  renderTemplateText,
+  serviceWindow,
+} from '../../services/whatsapp';
 
 function fmtTime(iso) {
   if (!iso) return '';
@@ -77,11 +86,16 @@ export function ChatThread({
   onTogglePanel,
   onToggleArchive,
   onSimulateReply,
+  onOpenSettings,
 }) {
   const [text, setText] = useState('');
   const [noteMode, setNoteMode] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showQuick, setShowQuick] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [selectedTpl, setSelectedTpl] = useState(null);
+  const [tplParams, setTplParams] = useState([]);
+  const [channelOverride, setChannelOverride] = useState(null);
   const listRef = useRef(null);
   const lastDraftIdRef = useRef(null);
 
@@ -94,10 +108,46 @@ export function ChatThread({
   const messages = conversation?.messages || [];
   const win = serviceWindow(conversation);
   const waStatus = connectionStatus(crmSettings);
+  const channelInfo = getActiveChannelInfo(crmSettings, channelOverride);
+  const activeChannel = channelInfo.active;
+  const metaTemplates = useMemo(
+    () => (Array.isArray(crmSettings?.metaTemplates) ? crmSettings.metaTemplates : []),
+    [crmSettings?.metaTemplates]
+  );
+  const approvedTemplates = useMemo(
+    () => metaTemplates.filter((t) => String(t.status || '').toUpperCase() === 'APPROVED'),
+    [metaTemplates]
+  );
   const quickReplies = useMemo(
     () => (Array.isArray(crmSettings?.quickReplies) ? crmSettings.quickReplies : QUICK_REPLIES),
     [crmSettings?.quickReplies]
   );
+
+  const selectMetaTemplate = (tpl) => {
+    const parts = getTemplateParts(tpl);
+    const firstName = String(lead?.name || conversation?.name || '').trim().split(/\s+/)[0] || '';
+    const defaults = parts.varIndices.map((n) => (n === 1 ? firstName : ''));
+    setSelectedTpl(tpl);
+    setTplParams(defaults);
+  };
+
+  const handleSendMetaTemplate = () => {
+    if (!selectedTpl || !conversation) return;
+    const rendered = renderTemplateText(selectedTpl, tplParams);
+    onSend(conversation.id, {
+      dir: 'out',
+      text: rendered || `[Template: ${selectedTpl.name}]`,
+      template: {
+        name: selectedTpl.name,
+        languageCode: selectedTpl.language || 'pt_BR',
+        bodyParams: tplParams,
+      },
+      channel: activeChannel.id,
+    });
+    setSelectedTpl(null);
+    setTplParams([]);
+    setShowTemplates(false);
+  };
 
   useEffect(() => {
     if (listRef.current) {
@@ -226,6 +276,85 @@ export function ChatThread({
         </div>
       )}
 
+      {/* Faixa da Conexão / Número Ativo da Clínica */}
+      {!compact && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            padding: '6px 14px',
+            fontSize: 12,
+            borderBottom: '1px solid var(--border)',
+            background: activeChannel.isOfficial
+              ? 'rgba(37, 211, 102, 0.08)'
+              : 'rgba(139, 92, 246, 0.08)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontWeight: 600,
+                color: activeChannel.isOfficial ? '#16a34a' : '#7c3aed',
+              }}
+            >
+              <Radio size={13} />
+              Falando via {activeChannel.label}
+            </span>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Smartphone size={13} />
+              <b>
+                {activeChannel.displayPhone
+                  ? activeChannel.displayPhone
+                  : activeChannel.connected
+                  ? 'Número conectado'
+                  : 'Número não configurado'}
+              </b>
+              {activeChannel.verifiedName ? ` (${activeChannel.verifiedName})` : ''}
+            </span>
+            <span
+              className={`badge ${activeChannel.connected ? 'b-ok' : 'b-warn'}`}
+              style={{ fontSize: 10.5, padding: '1px 7px' }}
+            >
+              {activeChannel.connected ? 'Conectado' : 'Modo preparação'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <select
+              className="select"
+              style={{ fontSize: 11.5, padding: '2px 8px', height: 26, minWidth: 165 }}
+              value={activeChannel.id}
+              onChange={(e) => setChannelOverride(e.target.value)}
+              title="Escolher conexão de envio para esta conversa"
+            >
+              <option value="meta_cloud_api">
+                API Oficial Meta {channelInfo.meta.displayPhone ? `(${channelInfo.meta.displayPhone})` : ''}
+              </option>
+              <option value="evolution_api">
+                Evolution API {channelInfo.evolution.displayPhone ? `(${channelInfo.evolution.displayPhone})` : '(Em breve)'}
+              </option>
+            </select>
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={() => onOpenSettings('whatsapp')}
+                title="Gerenciar conexões WhatsApp"
+              >
+                Conexões
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Área de mensagens */}
       <div className="wa-messages" ref={listRef}>
         {!waStatus.connected && (
@@ -272,20 +401,173 @@ export function ChatThread({
       </div>
 
       {/* Indicador de janela de 24h da API Oficial */}
-      <div className="wa-window-note">
+      <div className="wa-window-note" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         {noteMode ? (
           <span>
             <b>Modo Nota Interna:</b> visível apenas para a equipe da clínica (não é enviada ao WhatsApp do paciente).
           </span>
+        ) : !activeChannel.requiresTemplateAfter24h ? (
+          <span>Canal <b>Evolution API</b> selecionado — sem restrição de janela de 24h.</span>
         ) : win.open ? (
           <span>Janela de atendimento 24h (API oficial): aberta — restam ~{win.hoursLeft}h para resposta livre.</span>
         ) : (
-          <span>Janela de 24h encerrada — quando a API oficial estiver conectada, use um modelo aprovado para retomar.</span>
+          <span>
+            Janela de 24h encerrada na API oficial — envie um <b>Template Meta aprovado</b> para retomar a conversa.
+          </span>
+        )}
+        {activeChannel.isOfficial && !noteMode && (
+          <button
+            type="button"
+            className="btn btn-xs"
+            style={{
+              background: !win.open ? '#25d366' : 'var(--surface-2)',
+              color: !win.open ? '#fff' : 'var(--text)',
+              borderColor: !win.open ? '#25d366' : 'var(--border)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+            onClick={() => {
+              setShowTemplates((v) => !v);
+              setShowEmoji(false);
+              setShowQuick(false);
+            }}
+          >
+            <FileText size={12} /> Templates Meta ({approvedTemplates.length})
+          </button>
         )}
       </div>
 
       {/* Composer estilo WhatsApp Web */}
       <form className={`wa-composer ${noteMode ? 'note-mode' : ''}`} onSubmit={handleSubmit}>
+        {showTemplates && (
+          <div
+            className="wa-popover"
+            style={{
+              left: 12,
+              right: 12,
+              maxHeight: 360,
+              overflowY: 'auto',
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <b style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <FileText size={14} color="#25d366" />
+                Templates Oficiais da Meta ({metaTemplates.length})
+              </b>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => {
+                      setShowTemplates(false);
+                      onOpenSettings('templates');
+                    }}
+                  >
+                    + Criar / Sincronizar
+                  </button>
+                )}
+                <button type="button" className="btn btn-xs btn-ghost" onClick={() => setShowTemplates(false)}>
+                  Fechar
+                </button>
+              </div>
+            </div>
+
+            {selectedTpl ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <code>{selectedTpl.name}</code>
+                  <button type="button" className="btn btn-xs btn-ghost" onClick={() => setSelectedTpl(null)}>
+                    ← Voltar à lista
+                  </button>
+                </div>
+                {getTemplateParts(selectedTpl).varIndices.map((n, idx) => (
+                  <div className="field" key={n} style={{ margin: 0 }}>
+                    <label style={{ fontSize: 11.5 }}>{`Variável {{${n}}}`}</label>
+                    <input
+                      className="input"
+                      value={tplParams[idx] || ''}
+                      placeholder={`Valor para {{${n}}}`}
+                      onChange={(e) => {
+                        const next = [...tplParams];
+                        next[idx] = e.target.value;
+                        setTplParams(next);
+                      }}
+                    />
+                  </div>
+                ))}
+                <div
+                  style={{
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    padding: 10,
+                    fontSize: 12.5,
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {renderTemplateText(selectedTpl, tplParams)}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn btn-xs" onClick={() => setSelectedTpl(null)}>
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-primary"
+                    onClick={handleSendMetaTemplate}
+                  >
+                    <Send size={12} /> Enviar Template Oficial
+                  </button>
+                </div>
+              </div>
+            ) : metaTemplates.length === 0 ? (
+              <div className="small faint" style={{ padding: '8px 0' }}>
+                Nenhum template sincronizado ainda. Clique em <b>+ Criar / Sincronizar</b> para puxar os modelos da sua conta Meta ou criar um novo para aprovação.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 6 }}>
+                {metaTemplates.map((tpl) => {
+                  const isApproved = String(tpl.status || '').toUpperCase() === 'APPROVED';
+                  const parts = getTemplateParts(tpl);
+                  return (
+                    <button
+                      key={tpl.id || tpl.name}
+                      type="button"
+                      disabled={!isApproved}
+                      onClick={() => isApproved && selectMetaTemplate(tpl)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: isApproved ? 'var(--surface-2)' : 'transparent',
+                        opacity: isApproved ? 1 : 0.6,
+                        cursor: isApproved ? 'pointer' : 'not-allowed',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                        <code style={{ fontSize: 12 }}>{tpl.name}</code>
+                        <span className={`badge ${isApproved ? 'b-ok' : tpl.status === 'REJECTED' ? 'b-danger' : 'b-warn'}`} style={{ fontSize: 10 }}>
+                          {isApproved ? 'Aprovado' : tpl.status === 'REJECTED' ? 'Rejeitado' : 'Em análise'}
+                        </span>
+                      </div>
+                      <div className="small faint" style={{ whiteSpace: 'pre-wrap' }}>
+                        {parts.body.slice(0, 140)}
+                        {parts.body.length > 140 ? '...' : ''}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
         {showEmoji && (
           <div className="wa-popover wa-emoji-grid">
             {EMOJIS.map((em) => (
@@ -339,6 +621,19 @@ export function ChatThread({
           }}
         >
           <Zap size={19} />
+        </button>
+
+        <button
+          type="button"
+          className={`wa-icon ${showTemplates ? 'on' : ''}`}
+          title="Templates Oficiais da Meta (HSM)"
+          onClick={() => {
+            setShowTemplates((v) => !v);
+            setShowQuick(false);
+            setShowEmoji(false);
+          }}
+        >
+          <FileText size={19} />
         </button>
 
         <button
@@ -614,6 +909,7 @@ export default function WhatsAppChat({
         onTogglePanel={() => setShowPanel((v) => !v)}
         onToggleArchive={onToggleArchive}
         onSimulateReply={onSimulateIncoming}
+        onOpenSettings={onOpenSettings}
       />
 
       {/* Coluna 3: Painel Direito — IA SPIN (3 mensagens prontas + anotações) & Contexto do Lead */}
