@@ -110,13 +110,31 @@ Deno.serve(async (req) => {
         return reply({ ok: false, error: msg, metaError: metaJson?.error }, 400);
       }
 
+      const wabaId = String(body.wabaId || conn?.waba_id || '').trim();
+      let wabaSubscribed = false;
+      if (wabaId) {
+        try {
+          const subRes = await fetch(
+            `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+            {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${accessToken}` },
+            }
+          );
+          const subJson = await subRes.json().catch(() => ({}));
+          wabaSubscribed = Boolean(subRes.ok && subJson?.success !== false);
+        } catch {
+          wabaSubscribed = false;
+        }
+      }
+
       await admin
         .from('clinic_whatsapp_connections')
         .upsert(
           {
             clinic_user_id: clinicUserId,
             phone_number_id: phoneNumberId,
-            waba_id: String(body.wabaId || conn?.waba_id || ''),
+            waba_id: wabaId,
             access_token: accessToken,
             verify_token: String(body.verifyToken || conn?.verify_token || ''),
             graph_version: graphVersion,
@@ -132,6 +150,7 @@ Deno.serve(async (req) => {
       return reply({
         ok: true,
         connected: true,
+        wabaSubscribed,
         displayPhone: metaJson.display_phone_number || '',
         verifiedName: metaJson.verified_name || '',
         qualityRating: metaJson.quality_rating || '',
