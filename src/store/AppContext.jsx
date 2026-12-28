@@ -11,7 +11,10 @@ import { agendaReducer } from '../lib/agenda/reducer';
 import { crmReducer } from '../lib/crm/reducer';
 import { ensureCrmState } from '../lib/crm/model';
 import { playIncomingSound, showDesktopNotification } from '../lib/crm/notify';
-import { subscribeWhatsAppRealtime } from '../services/whatsapp';
+import {
+  fetchRecentWhatsAppMessages,
+  subscribeWhatsAppRealtime,
+} from '../services/whatsapp';
 
 // Constrói o catálogo ativo de tratamentos/procedimentos combinando:
 // 1) Contexto ativo de precificação puxado do Eva OS (se selecionado)
@@ -465,13 +468,44 @@ export function AppProvider({ children }) {
     crmSettingsRef.current = state.crmSettings;
   }, [state.crmSettings]);
 
-  // Recebimento em tempo real de mensagens e status do WhatsApp Oficial (Meta Cloud API)
+  // Recebimento em tempo real + sincronização inicial/fallback de mensagens do WhatsApp Oficial (Meta Cloud API)
   useEffect(() => {
     if (!currentUser || currentUser.isDemo || currentUser.id === 'usr_admin') return;
     const workspaceId = currentUser.clinicOwnerId || currentUser.id;
     if (!workspaceId) return;
 
-    return subscribeWhatsAppRealtime(workspaceId, {
+    let cancelled = false;
+    const syncRecent = async () => {
+      const rows = await fetchRecentWhatsAppMessages(workspaceId, 120);
+      if (cancelled || !rows.length) return;
+      rows.forEach((row) => {
+        if (row.direction === 'in') {
+          dispatch({
+            type: 'CRM_RECEIVE_MESSAGE',
+            messageId: row.wa_message_id || row.id,
+            waMessageId: row.wa_message_id || null,
+            phone: row.contact_phone || '',
+            name: row.contact_name || row.contact_phone || 'Novo contato',
+            text: row.body || '',
+            at: row.created_at || new Date().toISOString(),
+          });
+        } else if (row.status) {
+          dispatch({
+            type: 'CRM_MESSAGE_STATUS',
+            messageId: row.wa_message_id || row.id,
+            waMessageId: row.wa_message_id || null,
+            status: row.status,
+          });
+        }
+      });
+    };
+
+    syncRecent();
+    const poll = setInterval(() => {
+      if (!document.hidden) syncRecent();
+    }, 20000);
+
+    const unsub = subscribeWhatsAppRealtime(workspaceId, {
       onIncoming: (incoming) => {
         dispatch({ type: 'CRM_RECEIVE_MESSAGE', ...incoming });
         const settings = crmSettingsRef.current;
@@ -487,6 +521,12 @@ export function AppProvider({ children }) {
         dispatch({ type: 'CRM_MESSAGE_STATUS', messageId, waMessageId, status });
       },
     });
+
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+      unsub?.();
+    };
   }, [currentUser?.id, currentUser?.clinicOwnerId, toast]);
 
   const catalogProcedures = useMemo(() => getCatalogProcedures(state), [state]);

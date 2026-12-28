@@ -377,6 +377,26 @@ export async function sendWhatsAppMessage(
 }
 
 /**
+ * Busca mensagens recentes gravadas em `clinic_whatsapp_messages` no Supabase
+ * para sincronizar qualquer mensagem recebida enquanto a aba estava fechada ou antes do Realtime conectar.
+ */
+export async function fetchRecentWhatsAppMessages(clinicUserId, limit = 100) {
+  if (!clinicUserId || !evaOsSupabase?.from) return [];
+  try {
+    const { data, error } = await evaOsSupabase
+      .from('clinic_whatsapp_messages')
+      .select('id, wa_message_id, direction, body, contact_phone, contact_name, status, created_at')
+      .eq('clinic_user_id', clinicUserId)
+      .order('created_at', { ascending: true })
+      .limit(limit);
+    if (error || !Array.isArray(data)) return [];
+    return data;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Assina eventos em tempo real de `clinic_whatsapp_messages` no Supabase Realtime
  * para receber mensagens de clientes e atualizações de entrega/leitura do webhook da Meta.
  */

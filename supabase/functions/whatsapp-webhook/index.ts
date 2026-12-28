@@ -124,7 +124,10 @@ Deno.serve(async (req) => {
             .eq('phone_number_id', phoneNumberId)
             .maybeSingle();
 
-          if (!conn) continue;
+          if (!conn) {
+            console.warn('[whatsapp-webhook] phone_number_id não encontrado em clinic_whatsapp_connections:', phoneNumberId);
+            continue;
+          }
 
           const contactsByWaId = new Map<string, string>();
           for (const c of value.contacts || []) {
