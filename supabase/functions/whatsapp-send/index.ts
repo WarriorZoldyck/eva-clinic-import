@@ -2,7 +2,12 @@
 // Proxy seguro no servidor para salvar credenciais da Meta, testar conexão com a Graph API
 // e enviar mensagens reais (texto livre ou template aprovado) sem expor o Access Token no browser.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+};
 
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
