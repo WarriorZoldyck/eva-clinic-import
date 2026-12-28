@@ -9,9 +9,9 @@
 //    mensagens de clientes e atualizações de status (`sent` / `delivered` / `read`) em tempo real.
 //
 // Modo preparação (sem número conectado): mantém envio local no histórico do CRM e simulação de testes.
-import { CLINIC_KEY, CLINIC_URL, clinicSupabase } from '../lib/supabase';
+import { EVA_OS_ANON, EVA_OS_URL, evaOsSupabase } from '../lib/supabase';
 
-const CLEAN_URL = String(CLINIC_URL || '').replace(/\/$/, '');
+const CLEAN_URL = String(EVA_OS_URL || '').replace(/\/$/, '');
 
 export const WHATSAPP_PROVIDER = {
   id: 'meta_cloud_api',
@@ -25,8 +25,8 @@ export const WHATSAPP_PROVIDER = {
 function edgeHeaders() {
   return {
     'Content-Type': 'application/json',
-    apikey: CLINIC_KEY,
-    Authorization: `Bearer ${CLINIC_KEY}`,
+    apikey: EVA_OS_ANON,
+    Authorization: `Bearer ${EVA_OS_ANON}`,
   };
 }
 
@@ -212,10 +212,10 @@ export async function sendWhatsAppMessage(
  * para receber mensagens de clientes e atualizações de entrega/leitura do webhook da Meta.
  */
 export function subscribeWhatsAppRealtime(clinicUserId, { onIncoming, onStatus } = {}) {
-  if (!clinicUserId || !clinicSupabase?.channel) return () => {};
+  if (!clinicUserId || !evaOsSupabase?.channel) return () => {};
 
   const channelName = `eva-wa-messages-${clinicUserId}`;
-  const channel = clinicSupabase
+  const channel = evaOsSupabase
     .channel(channelName)
     .on(
       'postgres_changes',
@@ -260,7 +260,7 @@ export function subscribeWhatsAppRealtime(clinicUserId, { onIncoming, onStatus }
 
   return () => {
     try {
-      clinicSupabase.removeChannel(channel);
+      evaOsSupabase.removeChannel(channel);
     } catch {
       /* ignore */
     }
