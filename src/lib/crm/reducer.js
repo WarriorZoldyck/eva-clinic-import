@@ -180,16 +180,43 @@ export function crmReducer(state, a) {
       return next;
     }
 
-    case 'CRM_MESSAGE_STATUS':
-      return mapConv(state, a.conversationId, (c) => ({
-        ...c,
-        messages: c.messages.map((m) => (m.id === a.messageId ? { ...m, status: a.status } : m)),
-      }));
+    case 'CRM_MESSAGE_STATUS': {
+      const matchMsg = (m) =>
+        (a.messageId && (m.id === a.messageId || m.waMessageId === a.messageId)) ||
+        (a.waMessageId && m.waMessageId === a.waMessageId);
+      if (a.conversationId) {
+        return mapConv(state, a.conversationId, (c) => ({
+          ...c,
+          messages: (c.messages || []).map((m) => (matchMsg(m) ? { ...m, status: a.status } : m)),
+        }));
+      }
+      return {
+        ...state,
+        crmConversations: (state.crmConversations || []).map((c) => ({
+          ...c,
+          messages: (c.messages || []).map((m) => (matchMsg(m) ? { ...m, status: a.status } : m)),
+        })),
+      };
+    }
 
     case 'CRM_RECEIVE_MESSAGE': {
-      // Entrada única para mensagens recebidas (simulação hoje; webhook da API oficial no futuro)
+      // Entrada única para mensagens recebidas (simulação hoje; webhook da API oficial em produção)
+      const incomingId = a.messageId || a.waMessageId || null;
+      if (incomingId) {
+        const alreadyExists = (state.crmConversations || []).some((c) =>
+          (c.messages || []).some((m) => m.id === incomingId || (a.waMessageId && m.waMessageId === a.waMessageId))
+        );
+        if (alreadyExists) return state;
+      }
       const at = a.at || nowISO();
-      const msg = { id: a.messageId || crmId('msg'), dir: 'in', text: a.text, at, status: 'delivered' };
+      const msg = {
+        id: a.messageId || crmId('msg'),
+        waMessageId: a.waMessageId || null,
+        dir: 'in',
+        text: a.text,
+        at,
+        status: 'delivered',
+      };
       let next = state;
       let conv = (state.crmConversations || []).find((c) => c.id === a.conversationId || samePhone(c.phone, a.phone));
       let lead = conv?.leadId ? (state.leads || []).find((l) => l.id === conv.leadId) : (state.leads || []).find((l) => samePhone(l.phone, a.phone));

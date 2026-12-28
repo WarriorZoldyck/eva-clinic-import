@@ -10,6 +10,8 @@ import { ensureAgendaState, normalizeAppointment } from '../lib/agenda/model';
 import { agendaReducer } from '../lib/agenda/reducer';
 import { crmReducer } from '../lib/crm/reducer';
 import { ensureCrmState } from '../lib/crm/model';
+import { playIncomingSound, showDesktopNotification } from '../lib/crm/notify';
+import { subscribeWhatsAppRealtime } from '../services/whatsapp';
 
 // Constrói o catálogo ativo de tratamentos/procedimentos combinando:
 // 1) Contexto ativo de precificação puxado do Eva OS (se selecionado)
@@ -457,6 +459,35 @@ export function AppProvider({ children }) {
     setToasts((t) => [...t, { id, msg }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
+
+  const crmSettingsRef = useRef(state.crmSettings);
+  useEffect(() => {
+    crmSettingsRef.current = state.crmSettings;
+  }, [state.crmSettings]);
+
+  // Recebimento em tempo real de mensagens e status do WhatsApp Oficial (Meta Cloud API)
+  useEffect(() => {
+    if (!currentUser || currentUser.isDemo || currentUser.id === 'usr_admin') return;
+    const workspaceId = currentUser.clinicOwnerId || currentUser.id;
+    if (!workspaceId) return;
+
+    return subscribeWhatsAppRealtime(workspaceId, {
+      onIncoming: (incoming) => {
+        dispatch({ type: 'CRM_RECEIVE_MESSAGE', ...incoming });
+        const settings = crmSettingsRef.current;
+        if (settings?.soundEnabled !== false) {
+          playIncomingSound();
+        }
+        toast(`💬 WhatsApp de ${incoming.name}: "${String(incoming.text || '').slice(0, 52)}"`);
+        if (settings?.desktopNotifications) {
+          showDesktopNotification(`WhatsApp — ${incoming.name}`, incoming.text || '');
+        }
+      },
+      onStatus: ({ messageId, waMessageId, status }) => {
+        dispatch({ type: 'CRM_MESSAGE_STATUS', messageId, waMessageId, status });
+      },
+    });
+  }, [currentUser?.id, currentUser?.clinicOwnerId, toast]);
 
   const catalogProcedures = useMemo(() => getCatalogProcedures(state), [state]);
 

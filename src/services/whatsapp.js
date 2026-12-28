@@ -1,21 +1,34 @@
-// Camada de integração do WhatsApp.
+// Camada de integração oficial do WhatsApp Business Platform (Meta Cloud API v27.0).
 //
-// Hoje: nenhum número conectado — mensagens enviadas ficam registradas no histórico do CRM
-// e mensagens recebidas podem ser simuladas para testar o fluxo (lead automático + notificação).
+// Fluxo real (quando a clínica conecta a API oficial da Meta):
+//  - `saveWhatsAppConfigOnServer`: grava credenciais na tabela `clinic_whatsapp_connections` via Edge Function.
+//  - `testWhatsAppConnection`: valida Phone Number ID + Access Token contra a Graph API da Meta.
+//  - `sendWhatsAppMessage`: envia texto livre ou template via Edge Function `whatsapp-send`
+//    (o Access Token nunca é enviado diretamente do navegador para a Meta).
+//  - `subscribeWhatsAppRealtime`: escuta `clinic_whatsapp_messages` no Supabase Realtime para receber
+//    mensagens de clientes e atualizações de status (`sent` / `delivered` / `read`) em tempo real.
 //
-// Futuro (API oficial — WhatsApp Business Platform / Cloud API da Meta):
-//  - A conexão do número será feita nas Configurações da conta (Embedded Signup da Meta).
-//  - O envio passará por um endpoint do backend; o token de acesso NUNCA fica no navegador.
-//  - Mensagens recebidas chegam via webhook no backend e são entregues ao app em tempo real,
-//    disparando a mesma ação `CRM_RECEIVE_MESSAGE` usada pela simulação.
-//  - Regras da Meta: fora da janela de 24h desde a última mensagem do cliente, só modelos aprovados.
+// Modo preparação (sem número conectado): mantém envio local no histórico do CRM e simulação de testes.
+import { CLINIC_KEY, CLINIC_URL, clinicSupabase } from '../lib/supabase';
+
+const CLEAN_URL = String(CLINIC_URL || '').replace(/\/$/, '');
 
 export const WHATSAPP_PROVIDER = {
   id: 'meta_cloud_api',
   label: 'WhatsApp Business Platform (API oficial da Meta)',
   defaultGraphVersion: 'v27.0',
-  webhookPlaceholderUrl: 'https://api.evaclinic.com.br/webhooks/whatsapp',
+  webhookUrl: `${CLEAN_URL}/functions/v1/whatsapp-webhook`,
+  webhookPlaceholderUrl: `${CLEAN_URL}/functions/v1/whatsapp-webhook`,
+  sendFunctionUrl: `${CLEAN_URL}/functions/v1/whatsapp-send`,
 };
+
+function edgeHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    apikey: CLINIC_KEY,
+    Authorization: `Bearer ${CLINIC_KEY}`,
+  };
+}
 
 export function generateVerifyToken() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -40,6 +53,8 @@ export function connectionStatus(settings) {
     configured,
     missing,
     displayPhone: wa.displayPhone || '',
+    verifiedName: wa.verifiedName || '',
+    qualityRating: wa.qualityRating || '',
     wabaId: wa.wabaId || '',
     phoneNumberId: wa.phoneNumberId || '',
     webhookVerified: Boolean(wa.webhookVerified),
@@ -56,15 +71,200 @@ export function serviceWindow(conversation) {
 }
 
 /**
- * Envia uma mensagem. Sem número conectado, retorna `local: true` (mensagem só no histórico do CRM).
- * @returns {Promise<{ok:boolean, local:boolean, status:string, error?:string}>}
+ * Persiste as credenciais da Meta no backend (Edge Function `whatsapp-send` -> `clinic_whatsapp_connections`).
  */
-export async function sendWhatsAppMessage({ to, text }, settings) {
+export async function saveWhatsAppConfigOnServer(clinicUserId, waConfig) {
+  if (!clinicUserId) {
+    return { ok: false, localOnly: true, error: 'Conta demo salva apenas localmente.' };
+  }
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'save_config',
+        clinicUserId,
+        displayPhone: waConfig.displayPhone || '',
+        wabaId: waConfig.wabaId || '',
+        phoneNumberId: waConfig.phoneNumberId || '',
+        accessToken: waConfig.accessToken || '',
+        verifyToken: waConfig.verifyToken || '',
+        graphVersion: waConfig.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Servidor retornou HTTP ${res.status}` };
+    }
+    return { ok: true, saved: true };
+  } catch (err) {
+    return {
+      ok: false,
+      networkError: true,
+      error: err?.message || 'Edge Function whatsapp-send ainda não publicada no Supabase.',
+    };
+  }
+}
+
+/**
+ * Testa a conexão real contra a Graph API da Meta (valida Phone Number ID + Access Token)
+ * e retorna nome verificado, número formatado e quality_rating.
+ */
+export async function testWhatsAppConnection(clinicUserId, waConfig) {
+  if (!clinicUserId) {
+    return {
+      ok: false,
+      error: 'Faça login com uma conta real da clínica para testar a conexão oficial com a Meta.',
+    };
+  }
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'test_connection',
+        clinicUserId,
+        wabaId: waConfig.wabaId || '',
+        phoneNumberId: waConfig.phoneNumberId || '',
+        accessToken: waConfig.accessToken || '',
+        verifyToken: waConfig.verifyToken || '',
+        graphVersion: waConfig.graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `Falha na verificação Meta (HTTP ${res.status})` };
+    }
+    return {
+      ok: true,
+      connected: true,
+      displayPhone: data.displayPhone || '',
+      verifiedName: data.verifiedName || '',
+      qualityRating: data.qualityRating || '',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      networkError: true,
+      error: err?.message || 'Não foi possível alcançar a Edge Function whatsapp-send. Verifique se foi publicada no Supabase.',
+    };
+  }
+}
+
+/**
+ * Envia uma mensagem real via Edge Function `whatsapp-send` quando conectado.
+ * Sem número conectado, retorna `local: true` (mensagem registrada só no histórico do CRM).
+ * @returns {Promise<{ok:boolean, local:boolean, status:string, waMessageId?:string, error?:string}>}
+ */
+export async function sendWhatsAppMessage(
+  { to, text, template, clinicUserId, contactName, author },
+  settings
+) {
   const { connected } = connectionStatus(settings);
-  if (!to || !String(text || '').trim()) return { ok: false, local: true, status: 'failed', error: 'Mensagem vazia' };
-  if (!connected) return { ok: true, local: true, status: 'sent' };
-  // TODO(api-oficial): chamar endpoint do backend que usa a Cloud API da Meta.
-  return { ok: true, local: false, status: 'sent' };
+  if (!to || (!String(text || '').trim() && !template)) {
+    return { ok: false, local: true, status: 'failed', error: 'Mensagem vazia' };
+  }
+  if (!connected || !clinicUserId) {
+    return { ok: true, local: true, status: 'sent' };
+  }
+
+  try {
+    const res = await fetch(WHATSAPP_PROVIDER.sendFunctionUrl, {
+      method: 'POST',
+      headers: edgeHeaders(),
+      body: JSON.stringify({
+        action: 'send_message',
+        clinicUserId,
+        to,
+        text: String(text || '').trim(),
+        template: template || null,
+        contactName: contactName || '',
+        author: author || 'Recepção',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return {
+        ok: false,
+        local: false,
+        status: 'failed',
+        error: data.error || `Erro ao enviar pelo WhatsApp Oficial (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      local: false,
+      waMessageId: data.waMessageId || null,
+      status: data.status || 'sent',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      local: false,
+      status: 'failed',
+      error: err?.message || 'Falha de rede ao enviar mensagem pela API oficial.',
+    };
+  }
+}
+
+/**
+ * Assina eventos em tempo real de `clinic_whatsapp_messages` no Supabase Realtime
+ * para receber mensagens de clientes e atualizações de entrega/leitura do webhook da Meta.
+ */
+export function subscribeWhatsAppRealtime(clinicUserId, { onIncoming, onStatus } = {}) {
+  if (!clinicUserId || !clinicSupabase?.channel) return () => {};
+
+  const channelName = `eva-wa-messages-${clinicUserId}`;
+  const channel = clinicSupabase
+    .channel(channelName)
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'clinic_whatsapp_messages',
+        filter: `clinic_user_id=eq.${clinicUserId}`,
+      },
+      (payload) => {
+        const row = payload?.new;
+        if (!row || row.direction !== 'in') return;
+        onIncoming?.({
+          messageId: row.wa_message_id || row.id,
+          waMessageId: row.wa_message_id || null,
+          phone: row.contact_phone || '',
+          name: row.contact_name || row.contact_phone || 'Novo contato',
+          text: row.body || '',
+          at: row.created_at || new Date().toISOString(),
+        });
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'clinic_whatsapp_messages',
+        filter: `clinic_user_id=eq.${clinicUserId}`,
+      },
+      (payload) => {
+        const row = payload?.new;
+        if (!row || !row.status) return;
+        onStatus?.({
+          messageId: row.wa_message_id || row.id,
+          waMessageId: row.wa_message_id || null,
+          status: row.status,
+        });
+      }
+    )
+    .subscribe();
+
+  return () => {
+    try {
+      clinicSupabase.removeChannel(channel);
+    } catch {
+      /* ignore */
+    }
+  };
 }
 
 const SAMPLE_INCOMING = [

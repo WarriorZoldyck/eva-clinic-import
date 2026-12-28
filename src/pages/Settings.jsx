@@ -37,6 +37,8 @@ import EvaOsPricingModal from '../components/EvaOsPricingModal';
 import {
   connectionStatus,
   generateVerifyToken,
+  saveWhatsAppConfigOnServer,
+  testWhatsAppConnection,
   WHATSAPP_PROVIDER,
 } from '../services/whatsapp';
 import {
@@ -201,6 +203,14 @@ export default function Settings() {
   );
   const [showToken, setShowToken] = useState(false);
   const [copiedField, setCopiedField] = useState('');
+  const [savingWa, setSavingWa] = useState(false);
+  const [testingWa, setTestingWa] = useState(false);
+  const [waTestFeedback, setWaTestFeedback] = useState(null); // { ok, text }
+
+  const workspaceId =
+    currentUser && !currentUser.isDemo && currentUser.id !== 'usr_admin'
+      ? currentUser.clinicOwnerId || currentUser.id
+      : null;
 
   // Preferências de CRM / Notificações
   const [autoCreateLead, setAutoCreateLead] = useState(
@@ -234,7 +244,7 @@ export default function Settings() {
     }
   };
 
-  const handleSaveWhatsApp = (e) => {
+  const handleSaveWhatsApp = async (e) => {
     e.preventDefault();
     const cleanWaba = wabaId.replace(/\s+/g, '');
     const cleanPhoneId = phoneNumberId.replace(/\s+/g, '');
@@ -250,23 +260,102 @@ export default function Settings() {
       return;
     }
 
+    const payload = {
+      ...savedWa,
+      provider: 'meta_cloud_api',
+      displayPhone: displayPhone.trim(),
+      wabaId: cleanWaba,
+      phoneNumberId: cleanPhoneId,
+      accessToken: cleanToken,
+      verifyToken: cleanVerify,
+      graphVersion: graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+      updatedAt: new Date().toISOString(),
+    };
+
+    dispatch({
+      type: 'CRM_SET_SETTINGS',
+      patch: { whatsapp: payload },
+    });
+
+    if (!workspaceId) {
+      toast('Credenciais salvas localmente (modo demonstração).');
+      return;
+    }
+
+    setSavingWa(true);
+    setWaTestFeedback(null);
+    const serverRes = await saveWhatsAppConfigOnServer(workspaceId, payload);
+    setSavingWa(false);
+
+    if (serverRes.ok) {
+      toast('Credenciais salvas na clínica e sincronizadas com o servidor da Meta!');
+    } else {
+      toast('Salvo na clínica! Publique as Edge Functions no Supabase para sincronizar no servidor.');
+      setWaTestFeedback({
+        ok: false,
+        text: `Salvo localmente. Servidor: ${serverRes.error}`,
+      });
+    }
+  };
+
+  const handleTestWhatsApp = async () => {
+    const cleanWaba = wabaId.replace(/\s+/g, '');
+    const cleanPhoneId = phoneNumberId.replace(/\s+/g, '');
+    const cleanToken = accessToken.trim();
+    const cleanVerify = verifyToken.trim();
+
+    if (!cleanPhoneId || !cleanToken) {
+      toast('Preencha o Phone Number ID e o Access Token Permanente antes de testar.');
+      return;
+    }
+
+    setTestingWa(true);
+    setWaTestFeedback(null);
+    const res = await testWhatsAppConnection(workspaceId, {
+      wabaId: cleanWaba,
+      phoneNumberId: cleanPhoneId,
+      accessToken: cleanToken,
+      verifyToken: cleanVerify,
+      graphVersion: graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+    });
+    setTestingWa(false);
+
+    if (!res.ok) {
+      setWaTestFeedback({ ok: false, text: res.error || 'Falha ao conectar com a Meta.' });
+      toast(res.error || 'Falha ao testar conexão com a Meta.');
+      return;
+    }
+
+    const verifiedPhone = res.displayPhone || displayPhone.trim();
+    if (res.displayPhone) setDisplayPhone(res.displayPhone);
     dispatch({
       type: 'CRM_SET_SETTINGS',
       patch: {
         whatsapp: {
           ...savedWa,
           provider: 'meta_cloud_api',
-          displayPhone: displayPhone.trim(),
+          displayPhone: verifiedPhone,
+          verifiedName: res.verifiedName || '',
+          qualityRating: res.qualityRating || '',
           wabaId: cleanWaba,
           phoneNumberId: cleanPhoneId,
           accessToken: cleanToken,
           verifyToken: cleanVerify,
           graphVersion: graphVersion || WHATSAPP_PROVIDER.defaultGraphVersion,
+          connected: true,
           updatedAt: new Date().toISOString(),
         },
       },
     });
-    toast('Credenciais do WhatsApp (API Oficial Meta) salvas!');
+    const detail = [
+      res.verifiedName ? `Nome verificado: ${res.verifiedName}` : null,
+      verifiedPhone ? `Número: ${verifiedPhone}` : null,
+      res.qualityRating ? `Qualidade: ${res.qualityRating}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    setWaTestFeedback({ ok: true, text: `Conexão oficial ativa! ${detail}` });
+    toast('WhatsApp Oficial da Meta conectado com sucesso!');
   };
 
   const handleSaveCrmPrefs = (e) => {
@@ -530,22 +619,20 @@ export default function Settings() {
                   <div className="row" style={{ gap: 6 }}>
                     <input
                       className="input grow"
-                      value={WHATSAPP_PROVIDER.webhookPlaceholderUrl}
+                      value={WHATSAPP_PROVIDER.webhookUrl}
                       readOnly
-                      style={{ opacity: 0.85 }}
+                      style={{ opacity: 0.9 }}
                     />
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() =>
-                        copyText('Callback URL', WHATSAPP_PROVIDER.webhookPlaceholderUrl)
-                      }
+                      onClick={() => copyText('Callback URL', WHATSAPP_PROVIDER.webhookUrl)}
                     >
                       {copiedField === 'Callback URL' ? <Check size={14} /> : <Copy size={14} />}
                     </button>
                   </div>
                   <span className="small faint">
-                    Endereço HTTPS que receberá as mensagens da Meta quando ativarmos o servidor.
+                    Cole esta URL exata no painel da Meta (WhatsApp → Configuração → Webhook) junto com o Verify Token ao lado.
                   </span>
                 </div>
 
@@ -581,6 +668,20 @@ export default function Settings() {
               </div>
             </div>
 
+            {waTestFeedback && (
+              <div
+                className="card"
+                style={{
+                  padding: '10px 14px',
+                  borderColor: waTestFeedback.ok ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.45)',
+                  background: waTestFeedback.ok ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                  fontSize: 13,
+                }}
+              >
+                {waTestFeedback.text}
+              </div>
+            )}
+
             <div className="row between wrap" style={{ borderTop: '1px solid var(--border)', paddingTop: 14, gap: 10 }}>
               <a
                 href="https://developers.facebook.com/apps/"
@@ -590,47 +691,59 @@ export default function Settings() {
               >
                 Abrir Meta for Developers <ExternalLink size={13} />
               </a>
-              <button type="submit" className="btn btn-primary">
-                <Save size={15} /> Salvar Credenciais do WhatsApp
-              </button>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={handleTestWhatsApp}
+                  disabled={testingWa || savingWa}
+                  id="btn-test-wa-connection"
+                >
+                  <ShieldCheck size={15} color="#22c55e" />
+                  {testingWa ? 'Validando na Meta...' : 'Testar Conexão com a Meta'}
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingWa || testingWa}>
+                  <Save size={15} /> {savingWa ? 'Salvando...' : 'Salvar Credenciais do WhatsApp'}
+                </button>
+              </div>
             </div>
           </form>
 
-          {/* Separação clara: O que a equipe técnica configura depois */}
+          {/* Status da infraestrutura de backend */}
           <div className="card col" style={{ gap: 12 }}>
             <div className="row" style={{ gap: 10 }}>
               <Wrench size={18} color="var(--brand)" />
               <div>
-                <h3 style={{ margin: 0 }}>3. O que nossa equipe técnica vai ativar na próxima etapa (Backend)</h3>
+                <h3 style={{ margin: 0 }}>3. Infraestrutura Oficial Pronta no Backend (Supabase Edge Functions)</h3>
                 <span className="sub">
-                  Estes itens ficam no servidor por segurança — o usuário da clínica não precisa configurar.
+                  O webhook, o proxy de envio seguro e o recebimento em tempo real já estão implementados no servidor.
                 </span>
               </div>
             </div>
 
             <div className="grid g-2">
               <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
-                <b style={{ fontSize: 13 }}>Endpoint HTTPS do Webhook (GET + POST)</b>
+                <b style={{ fontSize: 13 }}>Webhook HTTPS (whatsapp-webhook)</b>
                 <p className="small faint" style={{ marginTop: 4 }}>
-                  Responde ao desafio <code>hub.challenge</code> da Meta usando o <b>Verify Token</b> e recebe novas mensagens, confirmações de entrega e leitura (<code>sent / delivered / read</code>).
+                  Responde ao desafio <code>hub.challenge</code> da Meta usando seu <b>Verify Token</b> e entrega novas mensagens e recibos (<code>sent / delivered / read</code>) em tempo real via Supabase Realtime.
                 </p>
               </div>
               <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
-                <b style={{ fontSize: 13 }}>Assinatura X-Hub-Signature-256 & App Secret</b>
+                <b style={{ fontSize: 13 }}>Assinatura X-Hub-Signature-256</b>
                 <p className="small faint" style={{ marginTop: 4 }}>
-                  Validação criptográfica no servidor com o <b>App Secret</b> da Meta para garantir que todo evento recebido veio realmente do WhatsApp oficial.
+                  Validação criptográfica HMAC-SHA256 com o <b>META_APP_SECRET</b> no servidor para garantir autenticidade de todos os eventos da Meta.
                 </p>
               </div>
               <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
-                <b style={{ fontSize: 13 }}>Cofre seguro do Access Token & Proxy de Envio</b>
+                <b style={{ fontSize: 13 }}>Proxy Seguro de Envio (whatsapp-send)</b>
                 <p className="small faint" style={{ marginTop: 4 }}>
-                  Armazenamento criptografado do token no backend para disparar mensagens na Graph API sem nunca expor credenciais no navegador.
+                  Armazena o <b>Access Token Permanente</b> no banco com RLS e dispara mensagens de texto ou templates aprovados na Graph API sem expor o token no navegador.
                 </p>
               </div>
               <div className="card" style={{ padding: 12, background: 'var(--surface-2)' }}>
-                <b style={{ fontSize: 13 }}>Sincronização de Templates (Fora da janela de 24h)</b>
+                <b style={{ fontSize: 13 }}>Passo a passo de ativação</b>
                 <p className="small faint" style={{ marginTop: 4 }}>
-                  Carregamento automático dos modelos aprovados na sua WABA para iniciar conversas ou retomar leads após 24h sem resposta.
+                  1) Preencha e salve suas credenciais acima. 2) Clique em <b>Testar Conexão com a Meta</b>. 3) Cole a <b>Callback URL</b> e o <b>Verify Token</b> na Meta e assine o campo <code>messages</code>.
                 </p>
               </div>
             </div>

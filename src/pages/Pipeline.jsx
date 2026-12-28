@@ -104,10 +104,24 @@ export default function Pipeline() {
 
   const handleSendMessage = async (conversationId, message) => {
     const conv = (state.crmConversations || []).find((c) => c.id === conversationId);
+    const clinicUserId =
+      currentUser && !currentUser.isDemo && currentUser.id !== 'usr_admin'
+        ? currentUser.clinicOwnerId || currentUser.id
+        : null;
     const res =
       message.dir === 'note'
         ? { ok: true, status: 'sent' }
-        : await sendWhatsAppMessage({ to: conv?.phone, text: message.text }, state.crmSettings);
+        : await sendWhatsAppMessage(
+            {
+              to: conv?.phone,
+              text: message.text,
+              template: message.template || null,
+              clinicUserId,
+              contactName: conv?.name || '',
+              author: actorName,
+            },
+            state.crmSettings
+          );
     if (!res.ok) {
       toast(res.error || 'Não foi possível enviar a mensagem.');
       return;
@@ -115,7 +129,12 @@ export default function Pipeline() {
     dispatch({
       type: 'CRM_SEND_MESSAGE',
       conversationId,
-      message: { ...message, author: actorName, status: res.status || 'sent' },
+      message: {
+        ...message,
+        author: actorName,
+        status: res.status || 'sent',
+        ...(res.waMessageId ? { waMessageId: res.waMessageId } : {}),
+      },
     });
   };
 
