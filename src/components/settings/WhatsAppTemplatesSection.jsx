@@ -222,6 +222,7 @@ export default function WhatsAppTemplatesSection({
       {feedback && (
         <div
           className="card"
+          role={feedback.ok ? 'status' : 'alert'}
           style={{
             padding: '10px 14px',
             borderColor: feedback.ok ? 'rgba(34, 197, 94, 0.45)' : 'rgba(239, 68, 68, 0.45)',
@@ -230,6 +231,13 @@ export default function WhatsAppTemplatesSection({
           }}
         >
           {feedback.text}
+          {!feedback.ok && (
+            <div style={{ marginTop: 8 }}>
+              <a href="https://business.facebook.com/latest/whatsapp_manager" target="_blank" rel="noopener noreferrer">
+                Abrir Gerenciador do WhatsApp
+              </a>
+            </div>
+          )}
         </div>
       )}
 

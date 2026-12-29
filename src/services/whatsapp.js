@@ -10,6 +10,7 @@
 //
 // Modo preparação (sem número conectado): mantém envio local no histórico do CRM e simulação de testes.
 import { EVA_OS_ANON, EVA_OS_URL, evaOsSupabase } from '../lib/supabase';
+import { whatsappErrorMessage } from '../lib/whatsappErrors';
 
 const CLEAN_URL = String(EVA_OS_URL || '').replace(/\/$/, '');
 
@@ -167,7 +168,7 @@ export async function fetchMetaTemplates(clinicUserId, waConfig = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao sincronizar templates.` };
+      return { ok: false, error: whatsappErrorMessage(data, `Erro HTTP ${res.status} ao sincronizar templates.`, { templates: true }) };
     }
     return { ok: true, templates: data.templates || [] };
   } catch (err) {
@@ -195,7 +196,7 @@ export async function createMetaTemplate(clinicUserId, payload, waConfig = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao criar template.` };
+      return { ok: false, error: whatsappErrorMessage(data, `Erro HTTP ${res.status} ao criar template.`) };
     }
     return { ok: true, template: data };
   } catch (err) {
@@ -223,7 +224,7 @@ export async function deleteMetaTemplate(clinicUserId, name, waConfig = {}) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Erro HTTP ${res.status} ao excluir template.` };
+      return { ok: false, error: whatsappErrorMessage(data, `Erro HTTP ${res.status} ao excluir template.`) };
     }
     return { ok: true };
   } catch (err) {
@@ -263,7 +264,7 @@ export async function saveWhatsAppConfigOnServer(clinicUserId, waConfig) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Servidor retornou HTTP ${res.status}` };
+      return { ok: false, error: whatsappErrorMessage(data, `Servidor retornou HTTP ${res.status}`) };
     }
     return { ok: true, saved: true };
   } catch (err) {
@@ -302,7 +303,7 @@ export async function testWhatsAppConnection(clinicUserId, waConfig) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Falha na verificação Meta (HTTP ${res.status})` };
+      return { ok: false, error: whatsappErrorMessage(data, `Falha na verificação Meta (HTTP ${res.status})`) };
     }
     return {
       ok: true,
@@ -357,7 +358,7 @@ export async function sendWhatsAppMessage(
         ok: false,
         local: false,
         status: 'failed',
-        error: data.error || `Erro ao enviar pelo WhatsApp Oficial (HTTP ${res.status})`,
+        error: whatsappErrorMessage(data, `Erro ao enviar pelo WhatsApp Oficial (HTTP ${res.status})`),
       };
     }
     return {
