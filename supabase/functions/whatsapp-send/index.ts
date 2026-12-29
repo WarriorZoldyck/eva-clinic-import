@@ -112,6 +112,7 @@ Deno.serve(async (req) => {
 
       const wabaId = String(body.wabaId || conn?.waba_id || '').trim();
       let wabaSubscribed = false;
+      let wabaSubscribeError = '';
       if (wabaId) {
         try {
           const subRes = await fetch(
@@ -123,8 +124,12 @@ Deno.serve(async (req) => {
           );
           const subJson = await subRes.json().catch(() => ({}));
           wabaSubscribed = Boolean(subRes.ok && subJson?.success !== false);
-        } catch {
+          if (!wabaSubscribed) {
+            wabaSubscribeError = subJson?.error?.message || `HTTP ${subRes.status}`;
+          }
+        } catch (e) {
           wabaSubscribed = false;
+          wabaSubscribeError = String(e);
         }
       }
 
@@ -151,6 +156,7 @@ Deno.serve(async (req) => {
         ok: true,
         connected: true,
         wabaSubscribed,
+        ...(wabaSubscribeError ? { wabaSubscribeError } : {}),
         displayPhone: metaJson.display_phone_number || '',
         verifiedName: metaJson.verified_name || '',
         qualityRating: metaJson.quality_rating || '',
@@ -174,7 +180,7 @@ Deno.serve(async (req) => {
       }
 
       const metaRes = await fetch(
-        `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,category,language,rejected_reason,components&limit=100`,
+        `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(wabaId)}/message_templates?limit=100`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
       );
       const metaJson = await metaRes.json().catch(() => ({}));
